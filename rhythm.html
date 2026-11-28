@@ -43,6 +43,9 @@ h1{font-size:26px;font-weight:900;margin:0;letter-spacing:.02em;text-wrap:balanc
 .tabs button[aria-selected="true"]{background:var(--fg);color:var(--bg)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 
+.apptabs{display:flex;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:4px}
+.apptabs a{flex:1;text-align:center;padding:9px 4px;border-radius:7px;font-weight:700;color:var(--muted);text-decoration:none}
+.apptabs a.on{background:var(--accent);color:var(--accent-fg)}
 .seg{display:grid;grid-template-columns:1fr 1fr;border:1.5px solid var(--accent);border-radius:6px;overflow:hidden}
 .seg button{font:inherit;font-size:14px;font-weight:700;padding:11px 4px;background:transparent;color:var(--fg);border:0;cursor:pointer}
 .seg button+button{border-left:1.5px solid var(--accent)}
@@ -148,8 +151,10 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:8px;bord
   <header>
     <h1>リズム道場</h1>
     <p class="sub">耳と指(または声)のズレをミリ秒で測って、クセを直すトレーニング。イヤホン推奨。</p>
-    <p class="sub"><a href="./">🎤 音程トレーナーへ</a></p>
+    
   </header>
+
+  <nav class="apptabs"><a href="./#pitch">🎤 音程</a><a href="./#chord">🎹 和音</a><a class="on" href="rhythm.html">🥁 リズム</a></nav>
 
   <div class="tabs" role="tablist" aria-label="トレーニングの種類">
     <button role="tab" id="tabG" aria-selected="true">ゲーム</button>
