@@ -45,7 +45,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .apptabs{position:sticky;top:8px;z-index:5;display:flex;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px;box-shadow:0 6px 18px #1f74d822}
 .apptabs a{flex:1;text-align:center;padding:10px 4px;border-radius:999px;font-weight:800;font-size:15px;color:var(--muted);text-decoration:none}
 .apptabs a.on{background:linear-gradient(90deg,#1f74d8,#4aa8ff);color:#fff}
-.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--mute-band);border-radius:999px;padding:4px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--mute-band);border-radius:999px;padding:4px}
 .seg button{font:inherit;font-size:14px;font-weight:700;padding:10px 4px;background:transparent;color:var(--muted);border:0;border-radius:999px;cursor:pointer}
 .seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg)}
 .meter{position:relative;height:16px;border-radius:8px;background:var(--bg);border:1px solid var(--line);overflow:hidden}
@@ -152,7 +152,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
   </header>
 
   <nav class="apptabs"><a href="./#pitch">🎤 音程</a><a href="./#chord">🎹 和音</a><a class="on" href="rhythm.html">🥁 リズム</a></nav>
-  <p class="sub" style="margin-top:-6px">耳と指(または声)のズレをミリ秒で測って、クセを直すトレーニング。イヤホン推奨。</p>
+  <p class="sub" style="margin-top:-6px">手拍子・声・指のズレをミリ秒で測って、クセを直すトレーニング。イヤホン推奨。</p>
 
   <div class="tabs" role="tablist" aria-label="トレーニングの種類">
     <button role="tab" id="tabG" aria-selected="true">ゲーム</button>
@@ -163,11 +163,12 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
   <section class="panel" id="inPanel">
     <div class="pt"><h2>叩き方</h2></div>
     <div class="seg" role="group" aria-label="叩き方">
-      <button id="inTap" aria-pressed="true">指でタップ</button>
-      <button id="inVoice" aria-pressed="false">声で叩く</button>
+      <button id="inClap" aria-pressed="false">👏 手拍子</button>
+      <button id="inVoice" aria-pressed="false">🗣 声</button>
+      <button id="inTap" aria-pressed="true">👆 タップ</button>
     </div>
     <div id="voiceBox" class="hide">
-      <p class="about">「タッ」「ハッ」「ツ」のように短く切った声で叩きます。<b>必ずイヤホンで</b>(スピーカーだとクリック音を声と間違えて拾います)。</p>
+      <p class="about" id="vAbout"></p>
       <div class="meter" aria-hidden="true"><i id="vLv"></i><b id="vTh"></b></div>
       <div class="field">
         <div class="row"><label for="vSens">反応する大きさ(赤い線)</label><output id="vSenso">-26 dB</output></div>
@@ -304,8 +305,24 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
   function load(k,d){try{var v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}}
   function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
   var hist=load('rd.hist',[]);
-  var INPUT=load('rd.input','tap');            /* 'tap' or 'voice' */
-  function calKey(){return INPUT==='voice'?'rd.vcal':'rd.cal'}
+  var INPUT=load('rd.input','clap');           /* 'clap' / 'voice' / 'tap' */
+  /* 叩き方ごとの言葉と保存場所。マイクを使うのは手拍子と声 */
+  var MODES={
+    clap:{mic:1,cal:'rd.ccal',sens:'rd.csens',def:-20,tag:' (手拍子)',act:'手を叩く',name:'手拍子',
+      about:'手を叩いた音をマイクで拾います。短く強めに叩くと正確です。イヤホン推奨(スピーカーだとクリック音を拾うことがあります。そのときは赤い線を右へ)。',
+      calAbout:'マイクを通った手拍子は、実際に叩いた瞬間より少し遅れて届きます(目安 20〜150ms)。最初に一度「自動で測る」を押して、クリックに合わせて12回手を叩いてください。イヤホンやマイクを替えたら測り直します。',
+      calHow:'12回手を叩いてください。',pad:'CLAP',padSub:'手を叩く(マイクで拾います)'},
+    voice:{mic:1,cal:'rd.vcal',sens:'rd.vsens',def:-26,tag:' (声)',act:'声を出す',name:'声',
+      about:'「タッ」「ハッ」「ツ」のように短く切った声で叩きます。<b>必ずイヤホンで</b>(スピーカーだとクリック音を声と間違えて拾います)。',
+      calAbout:'マイクを通った声は、実際に出した瞬間より少し遅れて届きます(目安 20〜150ms)。最初に一度「自動で測る」を押して、クリックに合わせて「タッ」と12回声を出してください。イヤホンやマイクを替えたら測り直します。',
+      calHow:'12回「タッ」と声を出してください。',pad:'VOICE',padSub:'「タッ」「ハッ」と短く声を出す'},
+    tap:{mic:0,cal:'rd.cal',tag:'',act:'叩く',name:'タップ',
+      calAbout:'スマホは画面を押してから反応するまでに少し時間がかかります(目安 30〜100ms)。Bluetoothイヤホンだとさらに 150〜300ms 遅れます。叩いたつもりより遅れて判定されるときは、自動で測って打ち消せます。',
+      calHow:'12回叩いてください。',pad:'TAP',padSub:'スペースキーでも叩けます'}
+  };
+  if(!MODES[INPUT])INPUT='clap';
+  function MD(){return MODES[INPUT]}
+  function calKey(){return MD().cal}
   $('cal').value=load(calKey(),0);
 
   /* ---------- audio ---------- */
@@ -457,7 +474,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
       if(cur>=0){
         var b=S.beats[cur];
         els[b.i].className='beat on'+(b.ph==='mute'?' mute':'')+(b.ph==='listen'?' listen':'');
-        var txt={count:'カウント',tap:INPUT==='voice'?'声を出す':'叩く',mute:'クリック消音中 そのまま'+(INPUT==='voice'?'声を出す':'叩く'),listen:'聴く'}[b.ph];
+        var txt={count:'カウント',tap:MD().act,mute:'クリック消音中 そのまま'+MD().act,listen:'聴く'}[b.ph];
         var sub='';
         if(S.kind==='A'&&b.ph!=='count')sub=' <small>'+(b.bar+1)+'/'+S.bars+'小節</small>';
         $('phase').innerHTML=txt+sub;
@@ -493,7 +510,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     if(!S||!S.running)return;
     var t=evTime(e);
     S.taps.push(t);
-    if(S.kind==='B'&&INPUT!=='voice')tapSound();
+    if(S.kind==='B'&&!MD().mic)tapSound();
     pressFx('pad');
     judgeLive(t);
   }
@@ -575,7 +592,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
       renderResultSlots(s,res);
       ins=insightsB(s,res,m.extra);
     }
-    if(INPUT==='voice')rec+=' (声)';
+    rec+=MD().tag;
     $('gradeG').textContent=g;
     $('gradeT').textContent=comment;
     $('stats').innerHTML=stats_html;
@@ -598,8 +615,8 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
   }
   function stat(v,l){return'<div class="stat"><b>'+v+'</b><span>'+l+'</span></div>'}
   function advise(st,sa,sm,s,rate,extra){
-    if(st.abs==null)return INPUT==='voice'
-      ?'声が拾えませんでした。メーターを見ながら「反応する大きさ」の赤い線を左に下げてみてください。'
+    if(st.abs==null)return MD().mic
+      ?MD().name+'が拾えませんでした。メーターを見ながら「反応する大きさ」の赤い線を左に下げてみてください。'
       :'叩いた音が拾えませんでした。TAPボタンかスペースキーで叩いてください。';
     var out=[];
     if(rate<0.8)out.push('叩けていない拍が多めです。まずはテンポを下げて。');
@@ -611,7 +628,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
       if(d>12)out.push('クリックが消えるとズレが +'+Math.round(d)+'ms 増えました。内側のテンポ感を育てる余地があります。');
       else out.push('クリックが消えても崩れていません。');
     }
-    if(st.sd>28)out.push(INPUT==='voice'?'ばらつきが大きいので、毎回同じ子音(「タ」など)・同じ強さで出すとそろいます。':'ばらつきが大きいので、同じ強さ・同じ指で叩くとそろいます。');
+    if(st.sd>28)out.push(INPUT==='voice'?'ばらつきが大きいので、毎回同じ子音(「タ」など)・同じ強さで出すとそろいます。':INPUT==='clap'?'ばらつきが大きいので、毎回同じ手の形・同じ強さで叩くとそろいます。':'ばらつきが大きいので、同じ強さ・同じ指で叩くとそろいます。');
     return out.join(' ');
   }
   function renderResultSlots(s,res){
@@ -831,7 +848,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
   function gTap(e){
     if(!G||!G.running)return;
     var g=G,t=evTime(e);
-    if(INPUT!=='voice')tone(ctx.currentTime,700,0.08,0.8,'triangle');
+    if(!MD().mic)tone(ctx.currentTime,700,0.08,0.8,'triangle');
     else pressFx('gPad');
     g.flash=performance.now();
     if(t<g.notes[0].t-0.16)return;
@@ -958,12 +975,12 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     }
     if(sd.mean!=null&&Math.abs(sd.mean)>=10)tips.push('<b style="color:var(--late)">全体に'+(sd.mean>0?'遅れ気味':'走り気味')+'です</b> 平均 '+(sd.mean>0?'+':'')+Math.round(sd.mean)+'ms でした。');
     else if(sd.mean!=null)tips.push('<b>位置のかたよりは小さいです</b> 平均 '+(sd.mean>0?'+':'')+Math.round(sd.mean)+'ms でした。');
-    if(g.extra>=3)tips.push('<b style="color:var(--late)">余分に叩いています</b> '+g.extra+'回、音符のない位置を'+(INPUT==='voice'?'声で拾いました。赤い線を少し右に上げると減ります。':'叩きました。'));
+    if(g.extra>=3)tips.push('<b style="color:var(--late)">余分に叩いています</b> '+g.extra+'回、音符のない位置を'+(MD().mic?MD().name+'を拾いました。赤い線を少し右に上げると減ります。':'叩きました。'));
     if(stars<3){var need=stars===0?60:stars===1?80:92;tips.push('<b>次の星まで</b> 精度 '+need+'% が目安です。いまは '+(Math.round(all*10)/10)+'% でした。')}
     var hasNext=stars>=1&&g.si+1<STAGES.length;
     $('gResult').innerHTML=
       '<div class="gstars">'+stars3(stars)+'</div>'+
-      '<p class="gtitle">STAGE '+id+' '+g.st.name+(INPUT==='voice'?' (声)':'')+'</p>'+
+      '<p class="gtitle">STAGE '+id+' '+g.st.name+MD().tag+'</p>'+
       '<div class="stats">'+stat(g.score,'スコア')+stat((Math.round(all*10)/10)+'%','精度')+stat(g.maxCombo,'最大コンボ')+
         stat(g.counts.P+' / '+g.counts.G+' / '+g.counts.O,'PERFECT / GREAT / GOOD')+stat(g.counts.B+g.counts.M,'BAD・MISS')+'</div>'+
       '<ul class="insights">'+tips.map(function(x){return'<li>'+x+'</li>'}).join('')+'</ul>'+
@@ -975,7 +992,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     $('gBack').onclick=function(){gQuit()};
     bindAdj($('gResult'));
     $('gPlay').classList.add('hide');$('gResult').classList.remove('hide');$('gPad').disabled=true;
-    hist.unshift({ts:Date.now(),label:'ゲーム S'+id+' '+g.st.name+(INPUT==='voice'?' (声)':''),g:stars3(stars),abs:sd.abs==null?null:Math.round(sd.abs*10)/10,hit:hits+'/'+N});
+    hist.unshift({ts:Date.now(),label:'ゲーム S'+id+' '+g.st.name+MD().tag,g:stars3(stars),abs:sd.abs==null?null:Math.round(sd.abs*10)/10,hit:hits+'/'+N});
     hist=hist.slice(0,10);save('rd.hist',hist);renderHist();
     try{master.disconnect()}catch(e){}
     G=null;
@@ -1002,21 +1019,19 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
   $('calAuto').onclick=function(){
     if(CAL)return;
     if(S||(G&&G.running)){$('calMsg').textContent='練習やゲームの最中は測れません。止めてからもう一度押してください。';return}
-    if(INPUT==='voice'&&!MIC){$('calMsg').textContent='マイクの準備ができていません。上の「声で叩く」の表示を確認してください。';return}
+    if(MD().mic&&!MIC){$('calMsg').textContent='マイクの準備ができていません。上の「叩き方」の表示を確認してください。';return}
     ensureCtx();newMaster();
     var spb=0.6,t0=ctx.currentTime+0.6,i;
     for(i=0;i<16;i++)click(t0+i*spb,i%4===0);
     CAL={running:true,beats:[],taps:[]};
     for(i=4;i<16;i++)CAL.beats.push(t0+i*spb);
     $('calPad').classList.remove('hide');$('calAuto').disabled=true;
-    $('calMsg').textContent=INPUT==='voice'
-      ?'クリックに合わせて、4拍のカウントのあとから12回「タッ」と声を出してください。'
-      :'クリックに合わせて、4拍のカウントのあとから12回叩いてください。';
+    $('calMsg').textContent='クリックに合わせて、4拍のカウントのあとから'+MD().calHow;
     setTimeout(calDone,(t0+16*spb+0.4-ctx.currentTime)*1000);
   };
   function calTap(e){
     if(!CAL||!CAL.running)return;
-    if(INPUT!=='voice')tone(ctx.currentTime,700,0.08,0.7,'triangle');
+    if(!MD().mic)tone(ctx.currentTime,700,0.08,0.7,'triangle');
     else pressFx('calPad');
     CAL.taps.push(evTime(e,true));
   }
@@ -1031,13 +1046,13 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
       c.beats.forEach(function(b){var d=t-b;if(Math.abs(d)<Math.abs(bd))bd=d});
       if(Math.abs(bd)<0.29)devs.push(bd*1000);
     });
-    if(devs.length<6){$('calMsg').textContent=(INPUT==='voice'?'声を拾えた回数':'叩いた回数')+'が足りませんでした('+devs.length+'回)。もう一度測ってください。';return}
+    if(devs.length<6){$('calMsg').textContent=(MD().mic?MD().name+'を拾えた回数':'叩いた回数')+'が足りませんでした('+devs.length+'回)。もう一度測ってください。';return}
     devs.sort(function(a,b){return a-b});
     var med=devs[Math.floor(devs.length/2)];
     var v=Math.max(-150,Math.min(300,Math.round(med/5)*5));
     $('cal').value=v;$('calo').textContent=v+' ms';save(calKey(),v);
     $('calMsg').textContent='平均 '+(med>0?'+':'')+Math.round(med)+'ms('+(med>0?'遅れ':'早め')+')でした。補正を '+v+' ms に設定しました。もう一度測ると、毎回どれくらいバラつくかが分かります。';
-    if(INPUT==='voice')$('vMsg').textContent='準備OK。メーターの赤い線を声が超えると「叩いた」ことになります。';
+    if(MD().mic)$('vMsg').textContent='準備OK。メーターの赤い線を'+MD().name+'の音が超えると「叩いた」ことになります。';
   }
 
   /* ---------- voice input(声で叩く) ----------
@@ -1077,7 +1092,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     var d=+$('vSens').value;
     $('vSenso').textContent=d+' dB';$('vTh').style.left=lvPct(dbToAmp(d))+'%';
     if(MIC)MIC.node.port.postMessage({th:dbToAmp(d)});
-    save('rd.vsens',d);
+    if(MD().sens)save(MD().sens,d);
   }
   function showLv(a){var el=$('vLv');el.style.width=lvPct(a)+'%';el.classList.toggle('hot',a>=dbToAmp(+$('vSens').value))}
   function onVoice(t){
@@ -1091,34 +1106,33 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     if(S)stopSession();
     if(G&&G.running)gQuit();
     INPUT=m;save('rd.input',m);
-    var v=m==='voice';
-    $('inTap').setAttribute('aria-pressed',String(!v));$('inVoice').setAttribute('aria-pressed',String(v));
+    var md=MD(),v=!!md.mic;
+    $('inTap').setAttribute('aria-pressed',String(m==='tap'));$('inVoice').setAttribute('aria-pressed',String(m==='voice'));$('inClap').setAttribute('aria-pressed',String(m==='clap'));
     $('voiceBox').classList.toggle('hide',!v);
+    if(v){$('vAbout').innerHTML=md.about;$('vSens').value=load(md.sens,md.def);setTh()}
     $('cal').value=load(calKey(),0);$('calo').textContent=$('cal').value+' ms';
-    $('calTitle').textContent=v?'声のズレ補正':'タップのズレ補正';
-    $('calAbout').textContent=v
-      ?'マイクを通った声は、実際に出した瞬間より少し遅れて届きます(目安 20〜150ms)。最初に一度「自動で測る」を押して、クリックに合わせて「タッ」と12回声を出してください。イヤホンやマイクを替えたら測り直します。'
-      :'スマホは画面を押してから反応するまでに少し時間がかかります(目安 30〜100ms)。Bluetoothイヤホンだとさらに 150〜300ms 遅れます。叩いたつもりより遅れて判定されるときは、自動で測って打ち消せます。';
-    $('calAuto').textContent=v?'自動で測る(12回声を出す)':'自動で測る(12回叩く)';
-    $('calPad').textContent=v?'クリックに合わせて「タッ」':'TAP';
-    $('pad').innerHTML=v?'VOICE'+SMALL+'「タッ」「ハッ」と短く声を出す</small>':'TAP'+SMALL+'スペースキーでも叩けます</small>';
-    $('gPad').textContent=v?'VOICE 「タッ」と声を出す':'TAP';
+    $('calTitle').textContent=md.name+'のズレ補正';
+    $('calAbout').textContent=md.calAbout;
+    $('calAuto').textContent='自動で測る('+md.calHow.replace('してください。','す').replace('ください。','').replace('叩いて','叩く').replace('出して','出す')+')';
+    $('calPad').textContent=v?'クリックに合わせて'+md.act:'TAP';
+    $('pad').innerHTML=md.pad+SMALL+md.padSub+'</small>';
+    $('gPad').textContent=v?md.pad+' '+md.padSub:'TAP';
     if(v){
       $('vMsg').textContent='マイクを準備しています…';
       startMic().then(function(){
-        $('vMsg').textContent=load('rd.vcal',null)==null
-          ?'準備OK。最初に一番下の「声のズレ補正」で一度測ってください。'
-          :'準備OK。メーターの赤い線を声が超えると「叩いた」ことになります。';
+        $('vMsg').textContent=load(md.cal,null)==null
+          ?'準備OK。最初に一番下の「'+md.name+'のズレ補正」で一度測ってください。'
+          :'準備OK。メーターの赤い線を'+md.name+'の音が超えると「叩いた」ことになります。';
       }).catch(function(err){
         $('vMsg').textContent=(err&&(err.name==='NotAllowedError'||err.name==='SecurityError'))
           ?'マイクが許可されませんでした。ブラウザのアドレスバー横の設定から、このページのマイクを「許可」にしてください。'
-          :'このブラウザでは声の入力が使えませんでした。ChromeかSafariの最新版で開いてください。';
+          :'このブラウザではマイクが使えませんでした。ChromeかSafariの最新版で開いてください。';
       });
     }else stopMic();
   }
   $('inTap').onclick=function(){setInput('tap')};
   $('inVoice').onclick=function(){setInput('voice')};
-  $('vSens').value=load('rd.vsens',-26);
+  $('inClap').onclick=function(){setInput('clap')};
   $('vSens').oninput=setTh;
 
   /* ---------- history ---------- */
@@ -1134,7 +1148,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
 
   /* 声モードで開いたとき、最初のタッチで音の処理を動かし始める */
   document.addEventListener('pointerdown',function(){if(ctx&&ctx.state==='suspended')ctx.resume()});
-  setMode('G');renderHist();setTh();setInput(INPUT);
+  setMode('G');renderHist();setInput(INPUT);
 })();
 </script>
 </body></html>
