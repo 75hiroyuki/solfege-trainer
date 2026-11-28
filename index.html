@@ -92,6 +92,15 @@ th{color:var(--sub);font-weight:700;font-size:12px}
 .bd{text-align:center;font-size:11px;font-weight:700;background:#f7f4ff;border-radius:14px;padding:8px 2px}
 .bd b{display:block;font-size:26px}
 .bd.lock{color:#aaa;filter:grayscale(1);opacity:.5}
+.cq-lv{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px}
+.cq-ans{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px}
+.cq-ans button{padding:11px 2px;border-radius:12px;background:#f1edff;color:var(--ink);font-size:14px;font-weight:800;line-height:1.25}
+.cq-ans button small{display:block;font-size:11px;color:var(--sub);font-weight:700}
+.cq-ans button:disabled{opacity:.45}
+.cq-ans button.good{background:var(--ok);color:#fff;opacity:1}.cq-ans button.good small{color:#fff}
+.cq-ans button.bad{background:var(--ng);color:#fff;opacity:1}.cq-ans button.bad small{color:#fff}
+.cq-msg{text-align:center;font-weight:800;font-size:18px;min-height:28px;margin-top:10px}
+.cq-weak{font-size:12px;color:var(--sub);margin-top:10px;font-weight:700}
 </style>
 </head>
 <body>
@@ -143,6 +152,23 @@ th{color:var(--sub);font-weight:700;font-size:12px}
     <button class="sub" id="again" disabled>🔁 基準の音</button>
     <button class="sub" id="model" disabled>👂 お手本</button>
   </div>
+</div>
+
+<div class="card" id="cq">
+  <div class="hd"><strong>🎹 和音クイズ</strong><span class="today" id="cqScore">0 / 0</span></div>
+  <div class="lbl">レベル</div>
+  <div class="cq-lv" id="cqLv"></div>
+  <div class="lbl">鳴らし方</div>
+  <div class="chips" id="cqPlay"></div>
+  <div class="cq-msg" id="cqMsg">「出題」で和音が鳴るよ</div>
+  <button class="go" id="cqGo">▶ 出題</button>
+  <div class="btns">
+    <button class="sub" id="cqAgain" disabled>🔁 もう一度</button>
+    <button class="sub" id="cqArp" disabled>🎼 1音ずつ</button>
+  </div>
+  <div class="cq-ans" id="cqAns"></div>
+  <div class="small" style="margin-top:6px">ボタンは「C」で書いているけど、実際の高さは毎回変わるよ</div>
+  <div class="cq-weak" id="cqWeak"></div>
 </div>
 
 <div class="card">
@@ -362,6 +388,82 @@ $("again").onclick=()=>{if(q)playBase()};
 $("model").onclick=async()=>{if(!q)return;listening=false;$("start").disabled=true;$("start").textContent="🎧 判定中…";
  await tone(q.base,0.8);$("bb2").classList.remove("pulse");void $("bb2").offsetWidth;$("bb2").classList.add("pulse");
  await tone(q.target,1.2);frames=[];$("result").textContent="";listening=true;$("live").textContent="🎙 歌ってみて！"};
+</script>
+<script>
+/* ===== 和音クイズ =====
+   鳴った和音の種類(メジャー・マイナー…)を当てる。記録は音程トレーナーと同じ保存場所(data.ch)に入れ、正解で経験値も入る */
+(()=>{
+const CH={
+ M:{n:"メジャー",sy:"",iv:[0,4,7]}, m:{n:"マイナー",sy:"m",iv:[0,3,7]},
+ dim:{n:"ディミニッシュ",sy:"dim",iv:[0,3,6]}, aug:{n:"オーギュメント",sy:"aug",iv:[0,4,8]}, sus4:{n:"サスフォー",sy:"sus4",iv:[0,5,7]},
+ M7:{n:"メジャーセブンス",sy:"M7",iv:[0,4,7,11]}, d7:{n:"セブンス",sy:"7",iv:[0,4,7,10]}, m7:{n:"マイナーセブンス",sy:"m7",iv:[0,3,7,10]},
+ m7b5:{n:"ハーフディミニッシュ",sy:"m7(♭5)",iv:[0,3,6,10]}, dim7:{n:"ディミニッシュセブンス",sy:"dim7",iv:[0,3,6,9]}, mM7:{n:"マイナーメジャーセブンス",sy:"mM7",iv:[0,3,7,11]},
+ add9:{n:"アドナインス",sy:"add9",iv:[0,4,7,14]}, s6:{n:"シックス",sy:"6",iv:[0,4,7,9]}, m6:{n:"マイナーシックス",sy:"m6",iv:[0,3,7,9]},
+ M79:{n:"メジャーセブンス ナインス",sy:"M7(9)",iv:[0,4,7,11,14]}, d79:{n:"セブンス ナインス",sy:"7(9)",iv:[0,4,7,10,14]}, m79:{n:"マイナーセブンス ナインス",sy:"m7(9)",iv:[0,3,7,10,14]},
+ d7b9:{n:"セブンス フラットナインス",sy:"7(♭9)",iv:[0,4,7,10,13]}, d7s9:{n:"セブンス シャープナインス",sy:"7(♯9)",iv:[0,4,7,10,15]},
+ d7s11:{n:"セブンス シャープイレブンス",sy:"7(♯11)",iv:[0,4,7,10,18]}, d713:{n:"セブンス サーティーンス",sy:"7(13)",iv:[0,4,10,21]}
+};
+const LV=[
+ {n:"Lv1 メジャー/マイナー",k:["M","m"]},
+ {n:"Lv2 3和音いろいろ",k:["M","m","dim","aug","sus4"]},
+ {n:"Lv3 セブンス",k:["M7","d7","m7","m7b5","dim7","mM7"]},
+ {n:"Lv4 6th・add9",k:["M","add9","s6","m6","M7","m7"]},
+ {n:"Lv5 テンション",k:["M79","d79","m79","d7b9","d7s9","d7s11","d713"]},
+ {n:"Lv6 ぜんぶ",k:Object.keys(CH)}
+];
+const c=Object.assign({lv:0,play:"block"},data.cq||{});
+let cur=null,done=false,tot=0,okn=0;
+const sv=()=>{data.cq=c;save()};
+function ac(){ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();if(ctx.state==="suspended")ctx.resume();return ctx}
+function note(m,t,dur,vol){
+ const g=ctx.createGain();g.connect(ctx.destination);
+ g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.012);g.gain.exponentialRampToValueAtTime(vol*0.35,t+0.5);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+ [[1,"triangle",1],[2,"sine",0.35],[3,"sine",0.12],[4,"sine",0.06]].forEach(([h,ty,a])=>{const o=ctx.createOscillator(),og=ctx.createGain();o.type=ty;o.frequency.value=hzOf(m)*h;og.gain.value=a;o.connect(og);og.connect(g);o.start(t);o.stop(t+dur+0.05)});
+}
+function play(id,root,mode){
+ ac();const iv=CH[id].iv,t=ctx.currentTime+0.05,v=0.32/Math.sqrt(iv.length+1);
+ note(root-12,t,2.2,v*0.8);                    // 下に根音を薄く足して、和音の響きを分かりやすくする
+ iv.forEach((x,i)=>note(root+x,t+(mode==="arp"?0.45*(i+1):0),2.2,v));
+}
+function pick(){
+ const ks=LV[c.lv].k,st=data.ch||{};
+ const w=ks.map(k=>{const s=st[k];return 1+(s&&s.n?2*(1-s.ok/s.n):1)}); // 間違えやすい和音ほど多めに出す
+ let r=Math.random()*w.reduce((a,b)=>a+b,0);for(let i=0;i<ks.length;i++){r-=w[i];if(r<=0)return ks[i]}return ks[0];
+}
+function renderLvBtns(){
+ $("cqLv").innerHTML="";LV.forEach((l,i)=>{const b=document.createElement("button");b.className="chip"+(c.lv===i?" on":"");b.textContent=l.n;
+  b.onclick=()=>{c.lv=i;sv();renderLvBtns();cur=null;$("cqMsg").textContent="「出題」で和音が鳴るよ";renderAns();$("cqAgain").disabled=$("cqArp").disabled=true};$("cqLv").appendChild(b)});
+ $("cqPlay").innerHTML="";[["block","同時に"],["arp","下から1音ずつ"]].forEach(([v,t])=>{const b=document.createElement("button");b.className="chip"+(c.play===v?" on":"");b.textContent=t;
+  b.onclick=()=>{c.play=v;sv();renderLvBtns()};$("cqPlay").appendChild(b)});
+}
+function renderAns(){
+ const box=$("cqAns");box.innerHTML="";
+ LV[c.lv].k.forEach(k=>{const b=document.createElement("button");b.dataset.k=k;b.innerHTML="C"+CH[k].sy+"<small>"+CH[k].n+"</small>";b.disabled=!cur||done;
+  b.onclick=()=>{if(done){play(k,cur.root,"block");return}answer(k)};box.appendChild(b)});
+}
+function answer(k){
+ done=true;tot++;const ok=k===cur.id;if(ok)okn++;
+ data.ch=data.ch||{};const s=data.ch[cur.id]=data.ch[cur.id]||{n:0,ok:0};s.n++;if(ok)s.ok++;
+ if(ok)addXP(5);
+ const nm=LET[cur.root%12]+CH[cur.id].sy;
+ $("cqMsg").innerHTML=ok?'<span class="ok">⭕ 正解！ '+nm+'</span>':'<span class="ng">❌ 正解は '+nm+'（'+CH[cur.id].n+'）</span>';
+ document.querySelectorAll("#cqAns button").forEach(b=>{b.disabled=false;if(b.dataset.k===cur.id)b.classList.add("good");else if(b.dataset.k===k)b.classList.add("bad")});
+ if(!ok)$("cqMsg").insertAdjacentHTML("beforeend",'<div class="small">ボタンを押すと、その和音を同じ高さで聴き比べられるよ</div>');
+ $("cqScore").textContent=okn+" / "+tot;$("cqGo").textContent="▶ 次の問題";save();renderLv();renderWeak();
+}
+function renderWeak(){
+ const st=data.ch||{},a=Object.keys(st).filter(k=>CH[k]&&st[k].n>=3).map(k=>({k,r:st[k].ok/st[k].n})).sort((x,y)=>x.r-y.r).slice(0,3);
+ $("cqWeak").textContent=a.length?"苦手：" +a.map(x=>"C"+CH[x.k].sy+" "+Math.round(x.r*100)+"%").join("　"):"";
+}
+$("cqGo").onclick=()=>{
+ const id=pick();cur={id,root:48+Math.floor(Math.random()*8)};done=false;
+ renderAns();play(id,cur.root,c.play);
+ $("cqMsg").textContent="どの和音かな？";$("cqAgain").disabled=$("cqArp").disabled=false;
+};
+$("cqAgain").onclick=()=>{if(cur)play(cur.id,cur.root,c.play)};
+$("cqArp").onclick=()=>{if(cur)play(cur.id,cur.root,"arp")};
+renderLvBtns();renderAns();renderWeak();
+})();
 </script>
 </body>
 </html>
