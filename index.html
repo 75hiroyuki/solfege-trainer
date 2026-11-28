@@ -106,6 +106,7 @@ th{color:var(--sub);font-weight:700;font-size:12px}
 .tabs a{flex:1;text-align:center;padding:10px 4px;border-radius:999px;font-weight:800;font-size:15px;color:var(--sub);text-decoration:none}
 .tabs a.on{background:linear-gradient(90deg,var(--p),var(--p2));color:#fff}
 .vhide{display:none!important}
+.sub.tog.on{background:var(--p);color:#fff}
 </style>
 </head>
 <body>
@@ -157,6 +158,11 @@ th{color:var(--sub);font-weight:700;font-size:12px}
     <button class="sub" id="again" disabled>🔁 基準の音</button>
     <button class="sub" id="model" disabled>👂 お手本</button>
   </div>
+  <div class="btns">
+    <button class="sub tog" id="lock">🔒 この音程を繰り返す</button>
+    <button class="sub tog" id="auto">⏭ 自動で次へ</button>
+  </div>
+  <div class="small" id="lockInfo" style="text-align:center;margin-top:6px;min-height:16px"></div>
 </div>
 
 <div class="card" id="cq" data-view="chord">
@@ -393,6 +399,37 @@ $("again").onclick=()=>{if(q)playBase()};
 $("model").onclick=async()=>{if(!q)return;listening=false;$("start").disabled=true;$("start").textContent="🎧 判定中…";
  await tone(q.base,0.8);$("bb2").classList.remove("pulse");void $("bb2").offsetWidth;$("bb2").classList.add("pulse");
  await tone(q.target,1.2);frames=[];$("result").textContent="";listening=true;$("live").textContent="🎙 歌ってみて！"};
+</script>
+<script>
+/* ===== 繰り返し練習 =====
+   🔒 いま出ている音程(と方向)だけを、設定を変えずに繰り返す。キーは設定どおり変わる
+   ⏭ 判定が終わったら2秒後に次の問題へ自動で進む(チャレンジ中は使わない) */
+(()=>{
+ let lock=null,autoT=0;
+ const mk=makeQ,fin=finish;
+ makeQ=function(){
+  if(!lock)return mk();
+  const ivs=cfg.ivs,dir=cfg.dir;cfg.ivs=[lock.s];cfg.dir=lock.sign>0?"up":"down";
+  try{return mk()}finally{cfg.ivs=ivs;cfg.dir=dir}
+ };
+ finish=function(){
+  fin();
+  if(cfg.auto&&!game){$("start").textContent="⏭ 2秒後に次へ（押すとすぐ）";autoT=setTimeout(()=>{if(!$("start").disabled)$("start").click()},2000)}
+ };
+ $("start").addEventListener("click",()=>clearTimeout(autoT));
+ function ui(){
+  $("lock").classList.toggle("on",!!lock);$("auto").classList.toggle("on",!!cfg.auto);
+  $("lockInfo").textContent=lock?"🔒 "+lock.name+(lock.sign>0?"上":"下")+"を繰り返し中（設定はそのまま）":"";
+ }
+ $("lock").onclick=()=>{
+  if(lock)lock=null;
+  else if(q)lock={s:q.s,sign:q.sign,name:q.name};
+  else{$("lockInfo").textContent="1問出してから押してね";return}
+  ui();
+ };
+ $("auto").onclick=()=>{cfg.auto=!cfg.auto;saveCfg();if(!cfg.auto)clearTimeout(autoT);ui()};
+ ui();
+})();
 </script>
 <script>
 /* ===== 和音クイズ =====
