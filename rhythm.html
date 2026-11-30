@@ -53,6 +53,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .meter i.hot{background:var(--good)}
 .meter b{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:var(--late)}
 #voiceBox{display:flex;flex-direction:column;gap:10px}
+.vrow{display:flex;gap:8px;align-items:center}.vrow .meter{flex:1}
+.vhit{font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px;background:var(--mute-band);color:var(--muted);transition:background .05s}
+.vhit.on{background:var(--good);color:#fff}
 
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:26px;box-shadow:0 8px 24px #1f74d81a;padding:16px;display:flex;flex-direction:column;gap:16px}
 .about{margin:0;color:var(--muted);font-size:13.5px}
@@ -169,7 +172,11 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     </div>
     <div id="voiceBox" class="hide">
       <p class="about" id="vAbout"></p>
-      <div class="meter" aria-hidden="true"><i id="vLv"></i><b id="vTh"></b></div>
+      <div class="vrow"><div class="meter" aria-hidden="true"><i id="vLv"></i><b id="vTh"></b></div><span class="vhit" id="vHit">反応</span></div>
+      <div class="field">
+        <label for="vDev">使うマイク</label>
+        <select id="vDev"><option value="">いつものマイク</option></select>
+      </div>
       <div class="field">
         <div class="row"><label for="vSens">反応する大きさ(赤い線)</label><output id="vSenso">-26 dB</output></div>
         <input type="range" id="vSens" min="-50" max="-6" value="-26" step="1">
@@ -282,7 +289,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     <p class="about" id="calAbout"></p>
     <div class="field">
       <div class="row"><label for="cal">補正量(+で判定を早める)</label><output id="calo">0 ms</output></div>
-      <input type="range" id="cal" min="-150" max="300" value="0" step="5">
+      <input type="range" id="cal" min="-150" max="600" value="0" step="5">
     </div>
     <button class="pad hide" id="calPad" style="height:100px;font-size:18px">TAP</button>
     <div class="actions"><button class="btn ghost sm" id="calAuto">自動で測る(12回叩く)</button></div>
@@ -310,12 +317,12 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
   var MODES={
     clap:{mic:1,cal:'rd.ccal',sens:'rd.csens',def:-20,tag:' (手拍子)',act:'手を叩く',name:'手拍子',
       about:'手を叩いた音をマイクで拾います。短く強めに叩くと正確です。イヤホン推奨(スピーカーだとクリック音を拾うことがあります。そのときは赤い線を右へ)。',
-      calAbout:'マイクを通った手拍子は、実際に叩いた瞬間より少し遅れて届きます(目安 20〜150ms)。最初に一度「自動で測る」を押して、クリックに合わせて12回手を叩いてください。イヤホンやマイクを替えたら測り直します。',
-      calHow:'12回手を叩いてください。',pad:'CLAP',padSub:'手を叩く(マイクで拾います)'},
+      calAbout:'マイクを通った手拍子は、実際に叩いた瞬間より少し遅れて届きます(目安 20〜150ms)。最初に一度「自動で測る」を押して、クリックに合わせて10回手を叩いてください。イヤホンやマイクを替えたら測り直します。',
+      calHow:'10回手を叩いてください。',pad:'CLAP',padSub:'手を叩く(マイクで拾います)'},
     voice:{mic:1,cal:'rd.vcal',sens:'rd.vsens',def:-26,tag:' (声)',act:'声を出す',name:'声',
       about:'「タッ」「ハッ」「ツ」のように短く切った声で叩きます。<b>必ずイヤホンで</b>(スピーカーだとクリック音を声と間違えて拾います)。',
-      calAbout:'マイクを通った声は、実際に出した瞬間より少し遅れて届きます(目安 20〜150ms)。最初に一度「自動で測る」を押して、クリックに合わせて「タッ」と12回声を出してください。イヤホンやマイクを替えたら測り直します。',
-      calHow:'12回「タッ」と声を出してください。',pad:'VOICE',padSub:'「タッ」「ハッ」と短く声を出す'},
+      calAbout:'マイクを通った声は、実際に出した瞬間より少し遅れて届きます(目安 20〜150ms)。最初に一度「自動で測る」を押して、クリックに合わせて「タッ」と10回声を出してください。イヤホンやマイクを替えたら測り直します。',
+      calHow:'10回「タッ」と声を出してください。',pad:'VOICE',padSub:'「タッ」「ハッ」と短く声を出す'},
     tap:{mic:0,cal:'rd.cal',tag:'',act:'叩く',name:'タップ',
       calAbout:'スマホは画面を押してから反応するまでに少し時間がかかります(目安 30〜100ms)。Bluetoothイヤホンだとさらに 150〜300ms 遅れます。叩いたつもりより遅れて判定されるときは、自動で測って打ち消せます。',
       calHow:'12回叩いてください。',pad:'TAP',padSub:'スペースキーでも叩けます'}
@@ -1007,7 +1014,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
   function bindAdj(root){
     Array.prototype.forEach.call(root.querySelectorAll('[data-adj]'),function(b){
       b.onclick=function(){
-        var v=Math.max(-150,Math.min(300,Math.round((+$('cal').value+(+b.getAttribute('data-adj')))/5)*5));
+        var v=Math.max(-150,Math.min(600,Math.round((+$('cal').value+(+b.getAttribute('data-adj')))/5)*5));
         $('cal').value=v;$('calo').textContent=v+' ms';save(calKey(),v);
         b.textContent='補正を '+v+' ms にしました';b.disabled=true;
       };
@@ -1020,15 +1027,28 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     if(CAL)return;
     if(S||(G&&G.running)){$('calMsg').textContent='練習やゲームの最中は測れません。止めてからもう一度押してください。';return}
     if(MD().mic&&!MIC){$('calMsg').textContent='マイクの準備ができていません。上の「叩き方」の表示を確認してください。';return}
-    ensureCtx();newMaster();
-    var spb=0.6,t0=ctx.currentTime+0.6,i;
-    for(i=0;i<16;i++)click(t0+i*spb,i%4===0);
-    CAL={running:true,beats:[],taps:[]};
-    for(i=4;i<16;i++)CAL.beats.push(t0+i*spb);
-    $('calPad').classList.remove('hide');$('calAuto').disabled=true;
-    $('calMsg').textContent='クリックに合わせて、4拍のカウントのあとから'+MD().calHow;
-    setTimeout(calDone,(t0+16*spb+0.4-ctx.currentTime)*1000);
+    ensureCtx();$('calAuto').disabled=true;
+    if(MD().mic){
+      /* 1) まわりの静かな音を測って、赤い線を自動で決める */
+      NOISE=[];$('calMsg').textContent='まわりの音を測ります。2秒ほど静かにしてください…';
+      setTimeout(function(){
+        var a=NOISE.slice().sort(function(x,y){return x-y}),pk=a.length?a[Math.floor(a.length*0.9)]:0.003;NOISE=null;
+        var nd=20*Math.log(Math.max(pk,1e-4))/Math.LN10, th=Math.max(-50,Math.min(-10,Math.round(nd+14)));
+        $('vSens').value=th;setTh();calClicks(th);
+      },1800);
+    }else calClicks(null);
   };
+  /* 2) クリックに合わせて叩いてもらい、遅れを測る。マイクの時はゆっくり(1秒に1回)にして、大きな遅れでも測れるようにする */
+  function calClicks(th){
+    newMaster();
+    var mic=!!MD().mic,spb=mic?1.0:0.6,n=mic?10:12,t0=ctx.currentTime+0.6,i;
+    for(i=0;i<4+n;i++)click(t0+i*spb,i%4===0);
+    CAL={running:true,beats:[],taps:[],spb:spb,n:n,th:th};
+    for(i=4;i<4+n;i++)CAL.beats.push(t0+i*spb);
+    $('calPad').classList.remove('hide');
+    $('calMsg').textContent=(th!=null?'赤い線を '+th+' dB にしました。':'')+'クリックに合わせて、4拍のカウントのあとから'+MD().calHow.replace('12',String(n));
+    setTimeout(calDone,(t0+(4+n)*spb+0.6-ctx.currentTime)*1000);
+  }
   function calTap(e){
     if(!CAL||!CAL.running)return;
     if(!MD().mic)tone(ctx.currentTime,700,0.08,0.7,'triangle');
@@ -1044,14 +1064,21 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     c.taps.forEach(function(t){
       var bd=1e9;
       c.beats.forEach(function(b){var d=t-b;if(Math.abs(d)<Math.abs(bd))bd=d});
-      if(Math.abs(bd)<0.29)devs.push(bd*1000);
+      if(Math.abs(bd)<c.spb*0.48)devs.push(bd*1000);
     });
-    if(devs.length<6){$('calMsg').textContent=(MD().mic?MD().name+'を拾えた回数':'叩いた回数')+'が足りませんでした('+devs.length+'回)。もう一度測ってください。';return}
+    if(devs.length<Math.ceil(c.n*0.5)){$('calMsg').textContent=(MD().mic?MD().name+'を拾えた回数':'叩いた回数')+'が足りませんでした('+devs.length+'回)。もう一度測ってください。';return}
     devs.sort(function(a,b){return a-b});
     var med=devs[Math.floor(devs.length/2)];
-    var v=Math.max(-150,Math.min(300,Math.round(med/5)*5));
+    var v=Math.max(-150,Math.min(600,Math.round(med/5)*5));
     $('cal').value=v;$('calo').textContent=v+' ms';save(calKey(),v);
-    $('calMsg').textContent='平均 '+(med>0?'+':'')+Math.round(med)+'ms('+(med>0?'遅れ':'早め')+')でした。補正を '+v+' ms に設定しました。もう一度測ると、毎回どれくらいバラつくかが分かります。';
+    /* ばらつき(真ん中の半分の幅)と、余分に拾った回数で、うまく測れたかを判断する */
+    var q1=devs[Math.floor(devs.length*0.25)],q3=devs[Math.floor(devs.length*0.75)],spread=Math.round((q3-q1)/2),lo=c.beats[0]-c.spb/2,hi=c.beats[c.beats.length-1]+c.spb/2,extra=c.taps.filter(function(x){return x>=lo&&x<=hi}).length-devs.length;
+    var msg='遅れは '+Math.round(med)+'ms でした。補正を '+v+' ms に設定しました(ばらつき ±'+spread+'ms)。';
+    if(spread>35)msg+=MD().mic?' ばらつきが大きめです。'+(INPUT==='voice'?'「タッ」をもっと短く強く出して、':'手を短く強く叩いて、')+'もう一度測ってみてください。Bluetoothイヤホンのマイクだと安定しにくいので、「使うマイク」でスマホ本体のマイクを選ぶか、有線イヤホンを試してください。':' ばらつきが大きめです。もう一度測ってみてください。';
+    else msg+=' うまく測れました。';
+    if(MD().mic&&extra>=3)msg+=' 余分に '+extra+'回拾っています。赤い線を少し右に上げてください。';
+    if(MD().mic&&devs.length<c.n-2)msg+=' 拾えなかった回が '+(c.n-devs.length)+'回あります。赤い線を少し左に下げてください。';
+    $('calMsg').textContent=msg;
     if(MD().mic)$('vMsg').textContent='準備OK。メーターの赤い線を'+MD().name+'の音が超えると「叩いた」ことになります。';
   }
 
@@ -1073,19 +1100,27 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     if(MIC)return Promise.resolve();
     ensureCtx();
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!ctx.audioWorklet)return Promise.reject(new Error('unsupported'));
-    return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}).then(function(stream){
+    var dev=load('rd.mic',''),ac={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+    if(dev)ac.deviceId={exact:dev};
+    return navigator.mediaDevices.getUserMedia({audio:ac}).catch(function(err){
+      if(dev&&err&&err.name==='OverconstrainedError'){save('rd.mic','');delete ac.deviceId;return navigator.mediaDevices.getUserMedia({audio:ac})}
+      throw err;
+    }).then(function(stream){
+      listMics();
       var url=URL.createObjectURL(new Blob([WORKLET],{type:'application/javascript'}));
       return ctx.audioWorklet.addModule(url).then(function(){
         var src=ctx.createMediaStreamSource(stream),node=new AudioWorkletNode(ctx,'onset-p'),z=ctx.createGain();
-        z.gain.value=0;src.connect(node);node.connect(z);z.connect(ctx.destination);
+        /* 低いゴーッという音(息・机の振動など)を切ってから判定する */
+        var hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=250;
+        z.gain.value=0;src.connect(hp);hp.connect(node);node.connect(z);z.connect(ctx.destination);
         node.port.onmessage=function(ev){var d=ev.data;if(d.on!=null)onVoice(d.on);else if(d.lv!=null)showLv(d.lv)};
-        MIC={stream:stream,node:node,src:src,z:z};setTh();
+        MIC={stream:stream,node:node,src:src,z:z,hp:hp};setTh();
       });
     });
   }
   function stopMic(){
     if(!MIC)return;
-    try{MIC.stream.getTracks().forEach(function(t){t.stop()});MIC.src.disconnect();MIC.node.disconnect();MIC.z.disconnect()}catch(e){}
+    try{MIC.stream.getTracks().forEach(function(t){t.stop()});MIC.src.disconnect();MIC.hp.disconnect();MIC.node.disconnect();MIC.z.disconnect()}catch(e){}
     MIC=null;$('vLv').style.width='0';
   }
   function setTh(){
@@ -1094,9 +1129,24 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     if(MIC)MIC.node.port.postMessage({th:dbToAmp(d)});
     if(MD().sens)save(MD().sens,d);
   }
-  function showLv(a){var el=$('vLv');el.style.width=lvPct(a)+'%';el.classList.toggle('hot',a>=dbToAmp(+$('vSens').value))}
+  var NOISE=null,hitT=0;
+  function listMics(){
+    if(!navigator.mediaDevices.enumerateDevices)return;
+    navigator.mediaDevices.enumerateDevices().then(function(ds){
+      var cur=load('rd.mic',''),sel=$('vDev'),h='<option value="">いつものマイク</option>';
+      ds.filter(function(d){return d.kind==='audioinput'&&d.deviceId&&d.deviceId!=='default'}).forEach(function(d,i){
+        var lab=(d.label||('マイク '+(i+1))).replace(/[<>&"]/g,'');
+        h+='<option value="'+d.deviceId.replace(/[<>&"]/g,'')+'"'+(d.deviceId===cur?' selected':'')+'>'+lab+'</option>';
+      });
+      sel.innerHTML=h;
+    });
+  }
+  $('vDev').onchange=function(){save('rd.mic',this.value);stopMic();$('vMsg').textContent='マイクを切り替えています…';
+    startMic().then(function(){$('vMsg').textContent='切り替えました。マイクを替えたら「ズレ補正」で測り直してください。'}).catch(function(){$('vMsg').textContent='このマイクは使えませんでした。別のマイクを選んでください。'})};
+  function showLv(a){if(NOISE)NOISE.push(a);var el=$('vLv');el.style.width=lvPct(a)+'%';el.classList.toggle('hot',a>=dbToAmp(+$('vSens').value))}
   function onVoice(t){
-    var e={voiceT:t};
+    var e={voiceT:t},hv=$('vHit');hv.classList.add('on');clearTimeout(hitT);hitT=setTimeout(function(){hv.classList.remove('on')},150);
+    if(NOISE)return;
     if(CAL&&CAL.running){calTap(e);return}
     if(G&&G.running){gTap(e);return}
     if(S&&S.running)tap(e);
