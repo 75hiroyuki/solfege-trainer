@@ -153,6 +153,12 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
 .rn.ok{background:var(--good);border-color:var(--good);color:#fff}
 .rn.bad{background:var(--late);border-color:var(--late);color:#fff}
 .rn.dim{opacity:.35}
+.dmap{display:block;width:100%;height:auto}
+.dmap text{font-family:var(--font-ui);font-size:11px;fill:var(--muted)}
+.dmap .hit{transition:opacity .12s}
+.dlist{list-style:none;margin:0;padding:0;font-size:14px}
+.dlist li{padding:6px 0;border-bottom:1px dashed var(--line)}
+.dlist li:last-child{border-bottom:0}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 @media (max-width:420px){.beat{width:38px;height:38px}.pad{height:130px}}
 </style>
@@ -1373,7 +1379,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     g.taps.push(t);
     var best=-1,bd=1e9;
     for(var i=0;i<g.tg.length;i++){if(g.used[i])continue;var d=Math.abs(t-g.tg[i].t);if(d<bd){bd=d;best=i}}
-    if(best>=0&&bd<=g.tol){g.used[best]=(t-g.tg[best].t)*1000;fbTo($('sFb'),g.used[best])}
+    if(best>=0&&bd<=g.tol){g.used[best]=(t-g.tg[best].t)*1000;g.hitT=g.hitT||{};g.hitT[best]=t;fbTo($('sFb'),g.used[best])}
     else fbTo($('sFb'),null);
   }
   function songFinish(){
@@ -1399,12 +1405,11 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     $('sPlay').classList.add('hide');
     var hasNext=g.i+1<SONGS.length;
     $('sResult').innerHTML='<div class="grade"><div class="g">'+gr+'</div><p>'+g.s.name+' '+g.s.part+'('+Math.round(60/g.spb)+' BPM)</p></div>'+
-      '<div class="rbar" id="sBarR"></div>'+
+      songMapHtml(g)+
       '<div class="stats">'+stat(devs.length+' / '+g.tg.length,'合っていた音')+stat(fmt(st.abs)+' ms','平均ズレ')+stat(sgn(st.mean)+' ms','かたより(+遅れ −走り)')+stat(Math.max(0,extra)+' 回','余分な音')+'</div>'+
       '<ul class="insights">'+ins.map(function(x){return'<li>'+x+'</li>'}).join('')+'</ul><div>'+adjHtml(st.mean)+'</div>'+
       '<div class="actions"><button class="btn" id="sRetry">もう一度</button>'+(hasNext?'<button class="btn ghost" id="sNext">次の曲</button>':'')+'<button class="btn ghost" id="sBack">曲を選ぶ</button></div>';
-    var keep=$('sBar').innerHTML;songBar(g.sg,state);$('sBarR').innerHTML=$('sBar').innerHTML;$('sBar').innerHTML=keep;
-    bindAdj($('sResult'));
+    bindAdj($('sResult'));bindReplay($('sResult'),g);
     $('sRetry').onclick=function(){songStart(g.i)};
     if(hasNext)$('sNext').onclick=function(){songStart(g.i+1)};
     $('sBack').onclick=function(){songQuit()};
@@ -1422,6 +1427,101 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
   $('sPad').addEventListener('pointerdown',function(e){e.preventDefault();songTap(e)});
   $('sBpm').oninput=function(){$('sBpmo').textContent=this.value+' BPM'};
   $('tabS').onclick=function(){setMode('S')};
+
+
+  /* ================= ズレマップとリプレイ =================
+     正しい位置に縦線、自分の音を点で描く。ずれは見やすいように3倍に広げて表示する */
+  var MAG=3,RP=null;
+  function clapSound(t,vol){
+    if(!noiseBuf){var len=Math.floor(ctx.sampleRate*0.05);noiseBuf=ctx.createBuffer(1,len,ctx.sampleRate);var d=noiseBuf.getChannelData(0);for(var i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len)}
+    var s=ctx.createBufferSource();s.buffer=noiseBuf;var f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.value=1400;f.Q.value=0.8;
+    var g=ctx.createGain();g.gain.value=vol;s.connect(f);f.connect(g);g.connect(master);s.start(t);
+  }
+  function posName(b,bpb){var bar=Math.floor(b/bpb)+1,bt=b-(bar-1)*bpb,w=Math.floor(bt)+1,half=(bt%1)>=0.49;return bar+'小節目 '+w+'拍目'+(half?'の裏':'')}
+  /* items:[{b:拍位置, dev:ms or null}], extras:[拍位置], blocks:[{b,d,rest}] */
+  function mapSvg(o){
+    /* 2小節ずつ段に分けて描く(スマホでも点が大きく見えるように) */
+    var W=640,pl=34,pr=22,rb=o.bpb*2,RH=150,rows=Math.ceil(o.len/rb-1e-9),H=rows*RH+6,ppb=(W-pl-pr)/rb;
+    var P=function(b,rowOf){var r=Math.min(rows-1,Math.max(0,Math.floor((rowOf!=null?rowOf:b)/rb+1e-9)));return{x:pl+(b-r*rb)*ppb,y:r*RH}};
+    var s='<svg class="dmap" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="ズレマップ" data-rb="'+rb+'" data-rh="'+RH+'" data-ppb="'+ppb+'" data-pl="'+pl+'" data-len="'+o.len+'">';
+    for(var r=0;r<rows;r++){
+      var y=r*RH;s+='<rect x="2" y="'+(y+4)+'" width="'+(W-4)+'" height="'+(RH-10)+'" rx="18" fill="var(--bg)"/>';
+      for(var bb=0;bb<=rb;bb+=o.bpb){if(r*rb+bb>o.len+1e-9)break;var xx=pl+bb*ppb;s+='<line x1="'+xx+'" x2="'+xx+'" y1="'+(y+10)+'" y2="'+(y+RH-12)+'" stroke="var(--line)" stroke-width="3"/>'}
+      s+='<text x="'+(pl+6)+'" y="'+(y+30)+'" style="font-size:20px;font-weight:800">'+(r*2+1)+'</text>';
+    }
+    (o.blocks||[]).forEach(function(n){if(n.rest)return;var q=P(n.b);s+='<rect x="'+(q.x+3)+'" y="'+(q.y+92)+'" width="'+Math.max(8,n.d*ppb-6)+'" height="30" rx="14" fill="var(--surface)" stroke="var(--line)" stroke-width="2"/>'});
+    o.items.forEach(function(it){
+      var q=P(it.b),x0=q.x,y=q.y;
+      s+='<line x1="'+x0+'" x2="'+x0+'" y1="'+(y+36)+'" y2="'+(y+124)+'" stroke="var(--fg)" stroke-opacity=".4" stroke-width="3"/>';
+      if(it.dev==null){s+='<g class="hit" data-t="'+it.b+'"><text x="'+x0+'" y="'+(y+75)+'" text-anchor="middle" style="fill:var(--late);font-size:34px;font-weight:800">×</text></g>';return}
+      var a=Math.abs(it.dev),col=a<25?'var(--good)':a<50?'var(--accent)':(it.dev>0?'var(--late)':'var(--early)');
+      var dx=Math.max(-ppb*0.45,Math.min(ppb*0.45,it.dev/1000/o.spb*ppb*MAG)),x1=x0+dx,big=a>=50;
+      s+='<g class="hit" data-t="'+(it.b+it.dev/1000/o.spb)+'">';
+      if(big)s+='<rect x="'+Math.min(x0,x1)+'" y="'+(y+52)+'" width="'+Math.abs(dx)+'" height="28" rx="6" fill="'+col+'" opacity=".25"/>';
+      s+='<line x1="'+x0+'" x2="'+x1+'" y1="'+(y+66)+'" y2="'+(y+66)+'" stroke="'+col+'" stroke-width="6" stroke-linecap="round"/><circle cx="'+x1+'" cy="'+(y+66)+'" r="'+(big?15:12)+'" fill="'+col+'"/>';
+      if(big)s+='<text x="'+x1+'" y="'+(y+42)+'" text-anchor="middle" style="fill:'+col+';font-size:22px;font-weight:800">'+(it.dev>0?'遅':'早')+'</text>';
+      s+='</g>';
+    });
+    (o.extras||[]).forEach(function(b){var q=P(Math.max(0,b));s+='<g class="hit" data-t="'+b+'"><circle cx="'+q.x+'" cy="'+(q.y+134)+'" r="8" fill="var(--miss)"/></g>'});
+    s+='<line id="rpHead" x1="'+pl+'" x2="'+pl+'" y1="8" y2="'+(RH-10)+'" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" opacity="0"/></svg>';
+    s+='<p class="hint">｜線＝正しい位置　●＝自分の音(ずれを'+MAG+'倍に広げて表示・<span style="color:var(--late)">右=遅い</span>／<span style="color:var(--early)">左=早い</span>)　×＝抜け'+((o.extras&&o.extras.length)?'　灰色●＝余分な音':'')+'　左上の数字は小節</p>';
+    return s;
+  }
+  function bigList(items,bpb){
+    var a=items.filter(function(x){return x.dev==null||Math.abs(x.dev)>=50}).sort(function(x,y){return(y.dev==null?999:Math.abs(y.dev))-(x.dev==null?999:Math.abs(x.dev))}).slice(0,4);
+    if(!a.length)return'<p class="hint" style="color:var(--good);font-weight:800">大きくずれた所はありません 🎯</p>';
+    return'<ul class="dlist">'+a.map(function(x){return'<li><b>'+posName(x.b,bpb)+'</b>　'+(x.dev==null?'<span style="color:var(--late)">叩けていない</span>':'<span style="color:'+(x.dev>0?'var(--late)':'var(--early)')+'">'+Math.abs(Math.round(x.dev))+'ms '+(x.dev>0?'遅い':'早い')+'</span>')+'</li>'}).join('')+'</ul>';
+  }
+  function replayBtns(){return'<div class="playrow"><button class="btn sm" data-rp="both">▶ リプレイ(お手本+自分)</button><button class="btn ghost sm" data-rp="mine">自分だけ</button><button class="btn ghost sm" data-rp="ideal">お手本だけ</button></div>'}
+  function songMapHtml(g){
+    var items=g.tg.map(function(x,i){return{b:x.n.b,dev:g.used[i]!=null?g.used[i]:null}});
+    var hitSet=[];if(g.hitT)for(var k in g.hitT)hitSet.push(g.hitT[k]);
+    var ex=g.taps.filter(function(t){return hitSet.indexOf(t)<0}).map(function(t){return(t-g.P0)/g.spb}).filter(function(b){return b>-0.5&&b<g.sg.len+0.5});
+    g.map={items:items,extras:ex};
+    return'<h2>ズレマップ</h2><div class="chartwrap">'+mapSvg({len:g.sg.len,bpb:4,spb:g.spb,items:items,extras:ex,blocks:g.sg.notes.map(function(n){return{b:n.b,d:n.d,rest:n.p==null}})})+'</div>'+
+      '<h2>ずれが大きかった所</h2>'+bigList(items,4)+replayBtns();
+  }
+  function keepMapHtml(g,clean){
+    /* クリックが消えた後の最初の音を基準に、正しいテンポで並べた位置と比べる(だんだんずれていく様子が見える) */
+    var first=clean.filter(function(t){return t>=g.Ts-g.spb*0.45})[0];if(first==null)return'';
+    var items=[],k,len=g.nb*4;
+    for(k=0;k<=len;k++)items.push({b:k,dev:null,ideal:first+k*g.spb});
+    clean.forEach(function(t){var kk=Math.round((t-first)/g.spb);if(kk>=0&&kk<=len&&items[kk].dev==null)items[kk].dev=(t-items[kk].ideal)*1000});
+    g.kmap={items:items,first:first};
+    return'<h2>ズレマップ(だんだんずれていく様子)</h2><div class="chartwrap">'+mapSvg({len:len+1,bpb:4,spb:g.spb,items:items,blocks:[]})+'</div>'+
+      '<p class="hint">クリックが消えたあとの最初の音を基準に、'+g.bpm+' BPM のままなら叩くはずの位置(縦線)と比べています。</p>'+
+      '<h2>ずれが大きかった所</h2>'+bigList(items.slice(1),4)+replayBtns();
+  }
+  function bindReplay(root,o){
+    Array.prototype.forEach.call(root.querySelectorAll('[data-rp]'),function(b){b.onclick=function(){replay(root,o,b.getAttribute('data-rp'))}});
+  }
+  function replay(root,o,which){
+    ensureCtx();if(RP){cancelAnimationFrame(RP.raf)}
+    if(playMaster){try{playMaster.disconnect()}catch(e){}}
+    playMaster=ctx.createGain();playMaster.connect(ctx.destination);master=playMaster;
+    var base=ctx.currentTime+0.3,spb,len,mine=[];
+    if(o.keep){
+      var g=o.g;spb=g.spb;len=g.nb*4+1;
+      if(which!=='mine')for(var k=0;k<len;k++)tone(base+k*spb,1050,0.04,0.25,'square');
+      o.clean.forEach(function(t){var b=(t-g.kmap.first)/spb;if(b>-0.5&&b<len)mine.push(b)});
+    }else{
+      spb=o.spb;len=o.sg.len;
+      if(which!=='mine')o.sg.notes.forEach(function(n){if(n.p!=null)melo(base+n.b*spb,n.p,n.d*spb)});
+      o.taps.forEach(function(t){var b=(t-o.P0)/spb;if(b>-0.5&&b<len+0.5)mine.push(b)});
+    }
+    if(which!=='ideal')mine.forEach(function(b){clapSound(base+b*spb,which==='mine'?0.9:0.7)});
+    var svg=root.querySelector('svg.dmap'),head=svg.querySelector('#rpHead'),hits=svg.querySelectorAll('.hit'),rb=+svg.dataset.rb,RH=+svg.dataset.rh,ppb=+svg.dataset.ppb,pl=+svg.dataset.pl;
+    Array.prototype.forEach.call(hits,function(h){h.style.opacity=which==='ideal'?'1':'0.15'});
+    head.setAttribute('opacity','1');
+    RP={raf:0};
+    (function step(){
+      var b=(ctx.currentTime-(ctx.outputLatency||ctx.baseLatency||0)-base)/spb;
+      var bc=Math.max(0,Math.min(len-1e-6,b)),r=Math.floor(bc/rb),x=pl+(bc-r*rb)*ppb;head.setAttribute('x1',x);head.setAttribute('x2',x);head.setAttribute('y1',r*RH+8);head.setAttribute('y2',r*RH+RH-10);
+      if(which!=='ideal')Array.prototype.forEach.call(hits,function(h){if(+h.getAttribute('data-t')<=b)h.style.opacity='1'});
+      if(b<len+0.3)RP.raf=requestAnimationFrame(step);
+      else{head.setAttribute('opacity','0');Array.prototype.forEach.call(hits,function(h){h.style.opacity='1'})}
+    })();
+  }
 
   /* ================= テンポキープ =================
      2小節だけクリック → 消えたあと4分音符を叩き続ける。叩いた音と音の「間隔」だけで採点するので、遅れの補正に左右されない */
@@ -1485,7 +1585,8 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     svg+='<text x="48" y="'+(H-2)+'">← 叩いた順(上=間隔が長い=遅い 下=短い=速い) →</text></svg>';
     $('kResult').innerHTML='<div class="grade"><div class="g">'+gr+'</div><p>'+g.bpm+' BPM で '+g.nb+'小節キープ</p></div>'+
       '<div class="stats">'+stat((Math.round(est*10)/10)+' BPM','あなたのテンポ')+stat('±'+Math.round(st.sd)+' ms','間隔のばらつき')+stat((drift>0?'+':'')+Math.round(drift*10)/10,'後半の変化(BPM)')+stat(clean.length+' / '+(expect+1),'叩いた回数')+'</div>'+
-      '<ul class="insights">'+ins.map(function(x){return'<li>'+x+'</li>'}).join('')+'</ul><div class="chartwrap">'+svg+'</div>';
+      '<ul class="insights">'+ins.map(function(x){return'<li>'+x+'</li>'}).join('')+'</ul>'+keepMapHtml(g,clean)+'<details><summary class="hint">間隔のグラフを見る</summary><div class="chartwrap">'+svg+'</div></details>';
+    bindReplay($('kResult'),{keep:1,g:g,clean:clean});
     $('kResult').classList.remove('hide');$('kPhase').textContent='おつかれさま。もう一度できます';
     hist.unshift({ts:Date.now(),label:'キープ '+g.bpm+'BPM '+g.nb+'小節'+MD().tag,g:gr,abs:Math.round(st.sd*10)/10,hit:clean.length+'/'+(expect+1)});
     hist=hist.slice(0,10);save('rd.hist',hist);renderHist();
