@@ -101,6 +101,17 @@ th{color:var(--sub);font-weight:700;font-size:12px}
 .cq-ans button.good{background:var(--ok);color:#fff;opacity:1}.cq-ans button.good small{color:#fff}
 .cq-ans button.bad{background:var(--ng);color:#fff;opacity:1}.cq-ans button.bad small{color:#fff}
 .cq-msg{text-align:center;font-weight:800;font-size:18px;min-height:28px;margin-top:10px}
+.cl-box{background:#f0f6fd;border-radius:22px;padding:14px;text-align:center;margin-top:12px}
+.cl-name{font-size:34px;font-weight:800;color:var(--p);line-height:1.2}
+.cl-sub{font-size:13px;color:var(--sub);font-weight:700}
+.cl-iv{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:10px 0 6px}
+.cl-iv span{background:#fff;border:2px solid #d6e4f5;border-radius:999px;padding:4px 11px;font-weight:800;font-size:13px;transition:background .08s}
+.cl-iv span.on{background:var(--y);border-color:var(--y)}
+.cl-desc{font-size:14px;margin:6px 0 0;text-align:left;line-height:1.7}
+.cl-now{font-size:13px;color:var(--sub);font-weight:700;min-height:18px;margin-top:4px}
+.cl-ab{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.cl-ab button{padding:14px 6px;border-radius:18px;background:#e8f1fc;color:var(--ink);font-weight:800;font-size:16px}
+.cl-ab button.good{background:var(--ok);color:#fff}.cl-ab button.bad{background:var(--ng);color:#fff}
 .cq-weak{font-size:12px;color:var(--sub);margin-top:10px;font-weight:700}
 .tabs{position:sticky;top:8px;z-index:5;display:flex;gap:4px;background:#fff;border:1px solid #e3edf8;border-radius:999px;padding:4px;margin-bottom:14px;box-shadow:0 6px 18px #1f74d822}
 .tabs a{flex:1;text-align:center;padding:10px 4px;border-radius:999px;font-weight:800;font-size:15px;color:var(--sub);text-decoration:none}
@@ -166,7 +177,34 @@ th{color:var(--sub);font-weight:700;font-size:12px}
 </div>
 
 <div class="card" id="cq" data-view="chord">
-  <div class="hd"><strong>🎹 和音クイズ</strong><span class="today" id="cqScore">0 / 0</span></div>
+  <div class="hd"><strong>🎹 和音</strong><span class="today" id="cqScore">0 / 0</span></div>
+  <div class="chips" id="cqMode" style="margin-top:10px"><button class="chip on" data-m="quiz">🎯 クイズ</button><button class="chip" data-m="learn">📖 じっくり聴く</button></div>
+  <div id="cqLearn" class="vhide">
+    <div class="lbl">聴きたいコード</div>
+    <div class="chips" id="clPick"></div>
+    <div class="cl-box">
+      <div class="cl-name" id="clName">C</div>
+      <div class="cl-sub" id="clKana"></div>
+      <div class="cl-iv" id="clIv"></div>
+      <div class="cl-now" id="clNow"></div>
+      <p class="cl-desc" id="clDesc"></p>
+    </div>
+    <div class="lbl">鳴らし方</div>
+    <div class="chips" id="clStyle"></div>
+    <button class="go" id="clLoop">▶ 連続で聴く</button>
+    <div class="btns">
+      <button class="sub" id="clOnce">🔂 1回だけ</button>
+      <button class="sub" id="clCmp">⚖️ 比べる</button>
+    </div>
+    <div class="lbl">聴き分けテスト（10問）</div>
+    <button class="sub" id="clTest" style="width:100%"></button>
+    <div id="clTestBox" class="vhide">
+      <div class="cq-msg" id="clTMsg"></div>
+      <div class="cl-ab" id="clAB"></div>
+      <div class="btns"><button class="sub" id="clTAgain">🔁 もう一度</button><button class="sub" id="clTNext">⏭ 次へ</button></div>
+    </div>
+  </div>
+  <div id="cqQuiz">
   <div class="lbl">レベル</div>
   <div class="cq-lv" id="cqLv"></div>
   <div class="lbl">鳴らし方</div>
@@ -179,6 +217,7 @@ th{color:var(--sub);font-weight:700;font-size:12px}
   </div>
   <div class="cq-ans" id="cqAns"></div>
   <div class="small" style="margin-top:6px">ボタンは「C」で書いているけど、実際の高さは毎回変わるよ</div>
+  </div>
   <div class="small" style="margin-top:4px;opacity:.7">ピアノ音源：Salamander Grand Piano（Alexander Holm／CC BY 3.0）</div>
   <div class="cq-weak" id="cqWeak"></div>
 </div>
@@ -523,13 +562,107 @@ $("cqGo").onclick=async()=>{
 };
 $("cqAgain").onclick=()=>{if(cur)play(cur.id,cur.root,c.play)};
 $("cqArp").onclick=()=>{if(cur)play(cur.id,cur.root,"arp")};
+
+/* ===== じっくり聴く =====
+   1つのコードを、高さを変えながら繰り返し鳴らして耳を慣らす。似ているコードと比べたり、2択で聴き分けテストもできる */
+const INFO={
+ M:["明るく安定した響き。家に帰ってきたような落ち着き。","m"],
+ m:["暗めで切ない響き。メジャーの真ん中の音(3度)が半音下がった形。","M"],
+ dim:["ぎゅっと縮んだ、不安でハラハラする響き。短3度を2つ積んだ形で、次のコードへ進みたくなる。","m"],
+ aug:["ふわっと浮いて、どこへ行くか分からない響き。長3度を2つ積んだ形。","M"],
+ sus4:["宙ぶらりんで、メジャーに落ち着きたくなる響き。3度の代わりに4度が入る。","M"],
+ M7:["おしゃれで透明感のある、都会的な響き。メジャーに長7度を足す。","d7"],
+ d7:["ブルージーで、次へ進みたい力がある響き。メジャーに短7度を足す。","M7"],
+ m7:["やわらかく落ち着いた切なさ。マイナーに短7度を足す。","m7b5"],
+ m7b5:["暗くて不安定。でもdim7ほど強くはない。m7の5度が半音下がった形。","m7"],
+ dim7:["強い緊張感、サスペンスのような響き。短3度だけを4つ積んだ形。","m7b5"],
+ mM7:["ミステリアスで、映画のサスペンスのような響き。マイナーに長7度を足す。","m7"],
+ add9:["明るくキラキラした響き。メジャーに9度(1オクターブ上の2度)を足す。","M"],
+ s6:["明るく、のどかでレトロな響き。メジャーに長6度を足す。","M7"],
+ m6:["切ないけれど少し明るさがある、ボサノバのような響き。マイナーに長6度を足す。","m7"],
+ M79:["M7の透明感がさらに広がった、浮遊感のある響き。","M7"],
+ d79:["7thに広がりが加わった、ファンキーでおしゃれな響き。","d7"],
+ m79:["しっとりした都会的な響き。R&Bやネオソウルでよく使う。","m7"],
+ d7b9:["強い緊張感がある暗い響き。マイナーのキーへ向かうときによく出てくる。","d79"],
+ d7s9:["ざらっとした刺激のある響き。ロックやファンクで「ジミヘン・コード」と呼ばれる。","d7b9"],
+ d7s11:["明るく浮遊感があり、少し不思議な響き。","d79"],
+ d713:["明るいブルースやジャズの響き。","d79"]
+};
+const IVN={0:"1",3:"♭3",4:"3",5:"4",6:"♭5",7:"5",8:"♯5",9:"6",10:"♭7",11:"7",13:"♭9",14:"9",15:"♯9",18:"♯11",21:"13"};
+const cl=Object.assign({id:"dim",style:"both"},data.cl||{});
+let LT=0,looping=false,cnt=0,tst=null;
+const clSv=()=>{data.cl=cl;save()};
+const nm=id=>"C"+CH[id].sy;
+function ivLabel(id){return CH[id].iv.map(x=>id==="dim7"&&x===9?"𝄫7":IVN[x])}
+function stopLoop(){looping=false;clearTimeout(LT);$("clLoop").textContent="▶ 連続で聴く";$("clNow").textContent="";hi(-1)}
+function hi(i){[...$("clIv").children].forEach((s,k)=>s.classList.toggle("on",k===i||i==="all"))}
+function renderLearn(){
+ const id=cl.id,cmp=INFO[id][1];
+ $("clName").textContent=nm(id);$("clKana").textContent=CH[id].n;
+ $("clIv").innerHTML=ivLabel(id).map(x=>"<span>"+x+"</span>").join("");
+ $("clDesc").textContent=INFO[id][0];
+ $("clCmp").textContent="⚖️ "+nm(cmp)+" と比べる";
+ $("clTest").textContent="🎯 "+nm(id)+" か "+nm(cmp)+" か";
+ $("clPick").innerHTML="";Object.keys(CH).forEach(k=>{const b=document.createElement("button");b.className="chip"+(k===id?" on":"");b.textContent=nm(k);
+  b.onclick=()=>{cl.id=k;clSv();closeTest();renderLearn()};$("clPick").appendChild(b)});
+ $("clStyle").innerHTML="";[["block","同時に"],["arp","1音ずつ"],["both","同時→1音ずつ"]].forEach(([v,tx])=>{const b=document.createElement("button");b.className="chip"+(cl.style===v?" on":"");b.textContent=tx;
+  b.onclick=()=>{cl.style=v;clSv();renderLearn()};$("clStyle").appendChild(b)});
+}
+/* 1回分を鳴らして、かかる時間(ms)を返す。1音ずつの時は構成音のバッジを順に光らせる */
+function playOnce(id,root,style){
+ const n=CH[id].iv.length,arpT=450*(n+1)+1600;
+ $("clNow").textContent="いま："+LET[root%12]+CH[id].sy;
+ if(style==="block"){play(id,root,"block");hi("all");setTimeout(()=>hi(-1),1200);return 2600}
+ const off=style==="both"?2400:0;
+ if(style==="both"){play(id,root,"block");hi("all");setTimeout(()=>hi(-1),1200)}
+ setTimeout(()=>{play(id,root,"arp");CH[id].iv.forEach((_,i)=>setTimeout(()=>{if(cl.id===id)hi(i)},450*(i+1)));setTimeout(()=>hi("all"),450*(n+1));setTimeout(()=>hi(-1),450*(n+1)+1200)},off);
+ return off+arpT;
+}
+const rroot=()=>48+Math.floor(Math.random()*8);
+async function ready(){if(!PIANO){$("clNow").textContent="🎹 ピアノの音を読み込み中…";await loadPiano()}}
+$("clLoop").onclick=async()=>{
+ if(looping){stopLoop();return}
+ await ready();looping=true;$("clLoop").textContent="⏹ 止める";
+ (function next(){if(!looping)return;cnt++;const ms=playOnce(cl.id,rroot(),cl.style);LT=setTimeout(next,ms+300)})();
+};
+$("clOnce").onclick=async()=>{stopLoop();await ready();playOnce(cl.id,rroot(),cl.style)};
+$("clCmp").onclick=async()=>{
+ stopLoop();await ready();const a=cl.id,b=INFO[a][1],r=rroot();
+ [[a,0],[b,2600],[a,5200],[b,7800]].forEach(([id,d])=>setTimeout(()=>{play(id,r,"block");$("clNow").textContent=(id===a?"① ":"② ")+LET[r%12]+CH[id].sy+"（"+CH[id].n+"）"},d));
+ setTimeout(()=>$("clNow").textContent="",10200);
+};
+function closeTest(){tst=null;$("clTestBox").classList.add("vhide")}
+function tNext(){
+ if(!tst)return;
+ if(tst.i>=10){$("clTMsg").innerHTML="おわり！ <b>"+tst.ok+" / 10</b> 正解"+(tst.ok>=9?" 🎉":"");$("clAB").innerHTML="";tst.done=true;if(tst.ok>=9)confetti();return}
+ tst.i++;tst.ans=Math.random()<.5?tst.a:tst.b;tst.r=rroot();tst.answered=false;
+ $("clTMsg").textContent="第"+tst.i+"問　どっちかな？";
+ $("clAB").innerHTML="";[tst.a,tst.b].forEach(id=>{const bt=document.createElement("button");bt.textContent=nm(id);bt.dataset.k=id;bt.onclick=()=>tAns(id,bt);$("clAB").appendChild(bt)});
+ play(tst.ans,tst.r,"block");
+}
+function tAns(id,bt){
+ if(tst.answered)return;tst.answered=true;const ok=id===tst.ans;if(ok){tst.ok++;addXP(3)}
+ data.ch=data.ch||{};const s=data.ch[tst.ans]=data.ch[tst.ans]||{n:0,ok:0};s.n++;if(ok)s.ok++;save();renderLv();renderWeak();
+ [...$("clAB").children].forEach(b=>{if(b.dataset.k===tst.ans)b.classList.add("good");else if(b===bt)b.classList.add("bad")});
+ $("clTMsg").innerHTML=(ok?'<span class="ok">⭕ 正解！</span>':'<span class="ng">❌ '+nm(tst.ans)+' でした</span>')+"　"+tst.ok+" / "+tst.i;
+ if(ok)setTimeout(()=>{if(tst&&tst.answered)tNext()},1300);
+}
+$("clTest").onclick=async()=>{stopLoop();await ready();tst={a:cl.id,b:INFO[cl.id][1],i:0,ok:0};$("clTestBox").classList.remove("vhide");tNext()};
+$("clTAgain").onclick=()=>{if(tst&&!tst.done)play(tst.ans,tst.r,"block")};
+$("clTNext").onclick=()=>{if(tst&&!tst.done)tNext();else if(tst&&tst.done)$("clTest").onclick()};
+$("cqMode").querySelectorAll("button").forEach(b=>b.onclick=()=>{
+ const m=b.dataset.m;$("cqMode").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));
+ $("cqLearn").classList.toggle("vhide",m!=="learn");$("cqQuiz").classList.toggle("vhide",m!=="quiz");if(m!=="learn"){stopLoop();closeTest()}
+});
+window.addEventListener("hashchange",stopLoop);
+renderLearn();
 renderLvBtns();renderAns();renderWeak();
 })();
 </script>
 <script>
 /* ===== タブ切り替え(#pitch / #chord) ===== */
 (()=>{
- const T={pitch:"🎤 音程トレーナー",chord:"🎹 和音クイズ"};
+ const T={pitch:"🎤 音程トレーナー",chord:"🎹 和音トレーニング"};
  function show(){
   const v=location.hash==="#chord"?"chord":"pitch";
   document.querySelectorAll("[data-view]").forEach(e=>e.classList.toggle("vhide",e.dataset.view!==v));
