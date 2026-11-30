@@ -179,6 +179,7 @@ th{color:var(--sub);font-weight:700;font-size:12px}
   </div>
   <div class="cq-ans" id="cqAns"></div>
   <div class="small" style="margin-top:6px">ボタンは「C」で書いているけど、実際の高さは毎回変わるよ</div>
+  <div class="small" style="margin-top:4px;opacity:.7">ピアノ音源：Salamander Grand Piano（Alexander Holm／CC BY 3.0）</div>
   <div class="cq-weak" id="cqWeak"></div>
 </div>
 
@@ -457,7 +458,24 @@ const c=Object.assign({lv:0,play:"block"},data.cq||{});
 let cur=null,done=false,tot=0,okn=0;
 const sv=()=>{data.cq=c;save()};
 function ac(){ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();if(ctx.state==="suspended")ctx.resume();return ctx}
+/* ピアノの録音(サンプル)を短3度おきに用意し、近い音を少し高く/低くして鳴らす。読み込めない時は今までの電子音 */
+const PS=["A1","C2","Ds2","Fs2","A2","C3","Ds3","Fs3","A3","C4","Ds4","Fs4","A4","C5","Ds5","Fs5","A5","C6"],PM={C:0,Ds:3,Fs:6,A:9};
+let PIANO=null,pload=null,pout=null;
+function loadPiano(){
+ if(PIANO)return Promise.resolve(PIANO);if(pload)return pload;ac();
+ const dec=b=>new Promise((res,rej)=>ctx.decodeAudioData(b,res,rej));
+ pload=Promise.all(PS.map(n=>fetch("piano/"+n+".mp3").then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(dec).then(buf=>{const m=n.match(/^([A-Z]s?)(\d)$/);return{m:12*(+m[2]+1)+PM[m[1]],buf}})))
+  .then(a=>{PIANO=a;return a}).catch(()=>{pload=null;return null});
+ return pload;
+}
 function note(m,t,dur,vol){
+ if(PIANO){
+  if(!pout){pout=ctx.createDynamicsCompressor();pout.threshold.value=-10;pout.ratio.value=4;pout.connect(ctx.destination)}
+  let s=PIANO[0];PIANO.forEach(x=>{if(Math.abs(x.m-m)<Math.abs(s.m-m))s=x});
+  const src=ctx.createBufferSource(),g=ctx.createGain();src.buffer=s.buf;src.playbackRate.value=Math.pow(2,(m-s.m)/12);
+  g.gain.setValueAtTime(vol*2.4,t);g.gain.setValueAtTime(vol*2.4,t+Math.max(0.1,dur-0.25));g.gain.exponentialRampToValueAtTime(0.0001,t+dur+0.35);
+  src.connect(g);g.connect(pout);src.start(t);src.stop(t+dur+0.4);return;
+ }
  const g=ctx.createGain();g.connect(ctx.destination);
  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.012);g.gain.exponentialRampToValueAtTime(vol*0.35,t+0.5);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
  [[1,"triangle",1],[2,"sine",0.35],[3,"sine",0.12],[4,"sine",0.06]].forEach(([h,ty,a])=>{const o=ctx.createOscillator(),og=ctx.createGain();o.type=ty;o.frequency.value=hzOf(m)*h;og.gain.value=a;o.connect(og);og.connect(g);o.start(t);o.stop(t+dur+0.05)});
@@ -497,7 +515,8 @@ function renderWeak(){
  const st=data.ch||{},a=Object.keys(st).filter(k=>CH[k]&&st[k].n>=3).map(k=>({k,r:st[k].ok/st[k].n})).sort((x,y)=>x.r-y.r).slice(0,3);
  $("cqWeak").textContent=a.length?"苦手：" +a.map(x=>"C"+CH[x.k].sy+" "+Math.round(x.r*100)+"%").join("　"):"";
 }
-$("cqGo").onclick=()=>{
+$("cqGo").onclick=async()=>{
+ if(!PIANO){$("cqMsg").textContent="🎹 ピアノの音を読み込み中…";$("cqGo").disabled=true;await loadPiano();$("cqGo").disabled=false}
  const id=pick();cur={id,root:48+Math.floor(Math.random()*8)};done=false;
  renderAns();play(id,cur.root,c.play);
  $("cqMsg").textContent="どの和音かな？";$("cqAgain").disabled=$("cqArp").disabled=false;
