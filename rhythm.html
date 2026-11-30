@@ -201,6 +201,13 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
         <input type="range" id="vSens" min="-50" max="-6" value="-26" step="1">
       </div>
       <p class="hint" id="vMsg"></p>
+      <button class="btn ghost sm" id="dGo">🔍 入力チェック(8秒)</button>
+      <div id="dBox" class="hide">
+        <p class="about" id="dMsg"></p>
+        <div class="rbar" id="dBar" style="min-height:28px"></div>
+        <pre id="dRep" style="white-space:pre-wrap;font-size:12px;background:var(--mute-band);border-radius:14px;padding:10px;margin:0"></pre>
+        <button class="btn sm" id="dCopy">結果をコピー</button>
+      </div>
     </div>
   </section>
 
@@ -1184,14 +1191,12 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
      マイクの音量を1サンプルずつ見て、赤い線を超えた瞬間を「叩いた時刻」にする。
      一度反応したら、声が小さくなるまで次は反応しない(伸ばした声で連打にならない) */
   var MIC=null;
-  var WORKLET='class P extends AudioWorkletProcessor{constructor(){super();this.env=0;this.th=0.05;this.armed=true;this.last=-1;this.pk=0;this.n=0;'+
-    'this.rel=Math.exp(-1/(0.02*sampleRate));this.q=0;this.port.onmessage=e=>{if(e.data.th!=null)this.th=e.data.th}}'+
-    'process(inp){const c=inp[0]&&inp[0][0];if(!c)return true;for(let i=0;i<c.length;i++){const a=Math.abs(c[i]);'+
-    'this.env=a>this.env?a:this.env*this.rel;const t=(currentFrame+i)/sampleRate;'+
-    'if(this.armed&&this.env>this.th&&t-this.last>0.12){this.port.postMessage({on:t});this.last=t;this.armed=false;this.q=0}'+
-    'else if(!this.armed){if(this.env<this.th*0.4){if(++this.q>0.015*sampleRate)this.armed=true}else this.q=0}if(a>this.pk)this.pk=a}'+
-    'this.n+=c.length;if(this.n>=sampleRate/30){this.port.postMessage({lv:this.pk});this.pk=0;this.n=0}return true}}'+
-    'registerProcessor("onset-p",P);';
+  /* 音の出だしの見つけ方:
+     1) まわりの音の大きさ(背景)を常に測り、「赤い線」か「背景の4倍(+12dB)」の大きいほうを超えたら音の候補にする
+     2) その後12msで一番大きくなった所を探し、そこから戻って「一番大きい音の2割」になった瞬間を出だしとする
+        → 強く叩いても弱く叩いても、同じタイミングなら同じ時刻になる
+     3) 一度反応したら、0.1秒たつまでと、音がしっかり静かになるまでは次に反応しない */
+  var WORKLET='class P extends AudioWorkletProcessor{constructor(){super();this.th=0.05;this.fast=0;this.bg=0.002;this.armed=true;this.last=-1;this.q=0;this.N=Math.floor(0.04*sampleRate);this.ring=new Float32Array(this.N);this.ix=0;this.pend=null;this.pk=0;this.n=0;this.rf=Math.exp(-1/(0.02*sampleRate));this.bgc=Math.exp(-1/(0.3*sampleRate));this.port.onmessage=e=>{if(e.data.th!=null)this.th=e.data.th}}process(inp){const c=inp[0]&&inp[0][0];if(!c)return true;const sr=sampleRate,N=this.N;for(let i=0;i<c.length;i++){const a=Math.abs(c[i]),ix=this.ix;this.fast=a>this.fast?a:this.fast*this.rf;if(this.armed&&!this.pend)this.bg=this.bg*this.bgc+this.fast*(1-this.bgc);this.ring[ix%N]=this.fast;const t=(currentFrame+i)/sr,lvl=Math.max(this.th,this.bg*4);if(this.pend){ if(this.fast>this.pend.pk){this.pend.pk=this.fast;this.pend.pi=ix} if(ix-this.pend.st>=Math.floor(0.012*sr)){  const pk=this.pend.pk;let j=this.pend.pi;const lim=Math.max(this.pend.pi-N+2,this.pend.pi-Math.floor(0.03*sr));  while(j>lim&&this.ring[(j-1)%N]>=pk*0.2)j--;  const on=t-(ix-j)/sr;this.port.postMessage({on:on,pk:pk,bg:this.bg});this.last=on;this.pend=null}}else if(this.armed&&this.fast>lvl&&t-this.last>0.1){this.pend={st:ix,pk:this.fast,pi:ix};this.armed=false;this.q=0}else if(!this.armed){if(this.fast<lvl*0.4){if(++this.q>0.015*sr)this.armed=true}else this.q=0}if(a>this.pk)this.pk=a;this.ix++}this.n+=c.length;if(this.n>=sr/30){this.port.postMessage({lv:this.pk,bg:this.bg});this.pk=0;this.n=0}return true}}registerProcessor("onset-p",P);';
   function dbToAmp(d){return Math.pow(10,d/20)}
   function lvPct(a){var d=20*Math.log(Math.max(a,1e-5))/Math.LN10;return Math.max(0,Math.min(100,(d+60)/60*100))}
   function startMic(){
@@ -1215,7 +1220,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
         for(var li=0;li<4;li++){var lf=ctx.createBiquadFilter();lf.type='lowpass';lf.frequency.value=20000;last.connect(lf);last=lf;lps.push(lf)}
         last.connect(mk);
         z.gain.value=0;src.connect(hp);mk.connect(node);node.connect(z);z.connect(ctx.destination);
-        node.port.onmessage=function(ev){var d=ev.data;if(d.on!=null)onVoice(d.on);else if(d.lv!=null)showLv(d.lv)};
+        node.port.onmessage=function(ev){var d=ev.data;if(d.bg!=null)LASTBG=d.bg;if(d.on!=null)onVoice(d.on,d.pk);else if(d.lv!=null)showLv(d.lv)};
         MIC={stream:stream,node:node,src:src,z:z,hp:hp,lps:lps,mk:mk};setTh();
       });
     });
@@ -1231,7 +1236,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     if(MIC)MIC.node.port.postMessage({th:dbToAmp(d)});
     if(MD().sens)save(MD().sens,d);
   }
-  var NOISE=null,LOOP=null,hitT=0;
+  var NOISE=null,LOOP=null,hitT=0,LASTBG=0,DIAG=null;
   function listMics(){
     if(!navigator.mediaDevices.enumerateDevices)return;
     navigator.mediaDevices.enumerateDevices().then(function(ds){
@@ -1247,8 +1252,10 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     startMic().then(function(){$('vMsg').textContent='切り替えました。マイクを替えたら「ズレ補正」で測り直してください。'}).catch(function(){$('vMsg').textContent='このマイクは使えませんでした。別のマイクを選んでください。'})};
   function setMetFilter(on){if(!MIC)return;MIC.lps.forEach(function(f){f.frequency.value=on?1800:20000});MIC.mk.gain.value=on?3.2:1}
   function showLv(a){if(NOISE)NOISE.push(a);var el=$('vLv');el.style.width=lvPct(a)+'%';el.classList.toggle('hot',a>=dbToAmp(+$('vSens').value))}
-  function onVoice(t){
+  function onVoice(t,pk){
+    if(DIAG){diagHit(t,pk||0)}
     var e={voiceT:t},hv=$('vHit');hv.classList.add('on');clearTimeout(hitT);hitT=setTimeout(function(){hv.classList.remove('on')},150);
+    if(DIAG)return;
     if(LOOP){LOOP.push(evTime(e,true));return}
     if(NOISE)return;
     if(CAL&&CAL.running){calTap(e);return}
@@ -1257,6 +1264,35 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     if(G&&G.running){gTap(e);return}
     if(S&&S.running)tap(e);
   }
+
+  /* ---------- 入力チェック ----------
+     8秒間、1秒に1回くらいのペースで叩いて(声を出して)もらい、拾えた回数・二重反応・大きさを調べる。結果はコピーして相談に使える */
+  function db(a){return Math.round(20*Math.log(Math.max(a,1e-5))/Math.LN10)}
+  function diagHit(t,pk){DIAG.hits.push({t:t,pk:pk});var el=document.createElement('div');el.className='rn ok';el.style.flexGrow='1';el.textContent=db(pk);$('dBar').appendChild(el);$('dMsg').textContent='反応 '+DIAG.hits.length+'回…'}
+  $('dGo').onclick=function(){
+    if(!MIC){$('vMsg').textContent='マイクの準備ができていません。';return}
+    if(S||(G&&G.running)||SG||KP||CAL)return;
+    ensureCtx();DIAG={hits:[],t0:ctx.currentTime};$('dBox').classList.remove('hide');$('dBar').innerHTML='';$('dRep').textContent='';
+    $('dMsg').textContent=(INPUT==='voice'?'「タッ」と':'手を')+'1秒に1回くらいのペースで、8秒間'+(INPUT==='voice'?'声を出して':'叩いて')+'ください。';
+    $('dGo').disabled=true;
+    setTimeout(function(){
+      var d=DIAG;DIAG=null;$('dGo').disabled=false;var h=d.hits,io=[],dbl=0;
+      for(var i=1;i<h.length;i++){var x=h[i].t-h[i-1].t;if(x<0.18)dbl++;else io.push(x*1000)}
+      var st=stats(io),pks=h.map(function(x){return db(x.pk)}),avg=pks.length?Math.round(pks.reduce(function(a,b){return a+b},0)/pks.length):null;
+      var mic=$('vDev').selectedOptions[0]?$('vDev').selectedOptions[0].textContent:'?',ua=(navigator.userAgent.match(/\(([^)]+)\)/)||['',''])[1];
+      var rep='[リズム道場 入力チェック]\nモード: '+MD().name+'\nマイク: '+mic+'\n反応: '+h.length+'回 / 8秒(目安 7〜9回)\n二重反応の疑い: '+dbl+'回\n'+
+        '間隔: 平均 '+(st.mean==null?'-':Math.round(st.mean))+'ms / ばらつき ±'+(st.sd==null?'-':Math.round(st.sd))+'ms\n'+
+        '音の大きさ: 平均 '+(avg==null?'-':avg)+'dB(一番小さい '+(pks.length?Math.min.apply(null,pks):'-')+'dB) / まわりの音 '+db(LASTBG)+'dB / 赤い線 '+$('vSens').value+'dB\n'+
+        '補正: '+$('cal').value+'ms\nsampleRate: '+ctx.sampleRate+' / outputLatency: '+Math.round((ctx.outputLatency||0)*1000)+'ms / baseLatency: '+Math.round((ctx.baseLatency||0)*1000)+'ms\n端末: '+ua;
+      $('dRep').textContent=rep;
+      var msg=[];
+      if(h.length<6)msg.push('拾えていない回が多いです。赤い線を少し左へ動かすか、'+(INPUT==='voice'?'「タッ」をもう少し強く':'もう少し強く')+'してみてください。');
+      if(dbl>0||h.length>10)msg.push('1回の音を2回拾っている、または余分な音を拾っています。赤い線を少し右へ。');
+      if(!msg.length)msg.push('よく拾えています 👍');
+      $('dMsg').textContent=msg.join(' ');
+    },8000);
+  };
+  $('dCopy').onclick=function(){var tx=$('dRep').textContent;try{navigator.clipboard.writeText(tx).then(function(){$('dCopy').textContent='コピーしました'},function(){$('dCopy').textContent='コピーできませんでした'})}catch(e){}};
   var SMALL='<br><small style="font-size:12px;letter-spacing:.1em;font-weight:400">';
   function setInput(m){
     if(S)stopSession();
