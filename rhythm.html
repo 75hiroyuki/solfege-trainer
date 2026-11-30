@@ -867,12 +867,13 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
       if(d<bd){bd=d;best=n}
       else if(n.t>t+0.2)break;
     }
-    if(best&&bd<=0.14)gJudge(g,best,(t-best.t)*1000);
+    if(best&&bd<=0.3)gJudge(g,best,(t-best.t)*1000);
     else{g.extra++;g.combo=0;gPop(g,'ミス打ち',g.col.miss);gHud(g)}
   }
   function gJudge(g,n,dev){
     var a=Math.abs(dev),C=g.col,J,base,label,col;
-    if(a<=30){J='P';base=100;label='PERFECT';col=C.good}
+    if(a>140){J='B';base=0;label='ズレ大';col=C.miss}
+    else if(a<=30){J='P';base=100;label='PERFECT';col=C.good}
     else if(a<=55){J='G';base=70;label='GREAT';col=C.accent}
     else if(a<=90){J='O';base=40;label='GOOD';col=dev>0?C.late:C.early}
     else{J='B';base=0;label='BAD';col=C.miss}
@@ -893,7 +894,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     while(g.mi<g.notes.length){
       var nn=g.notes[g.mi];
       if(nn.j!=null){g.mi++;continue}
-      if(nn.t+0.14<tnow){nn.j='M';g.counts.M++;g.combo=0;gPop(g,'MISS',C.miss);g.mi++;gHud(g)}else break;
+      if(nn.t+0.3<tnow){nn.j='M';g.counts.M++;g.combo=0;gPop(g,'MISS',C.miss);g.mi++;gHud(g)}else break;
     }
     var barLen=4*spb,curBar=Math.floor((now-g.T)/barLen);
     var blindNow=curBar>=st.blind&&curBar<8,hideAll=blindNow&&st.blindType==='all';
@@ -982,7 +983,7 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
     }
     if(sd.mean!=null&&Math.abs(sd.mean)>=10)tips.push('<b style="color:var(--late)">全体に'+(sd.mean>0?'遅れ気味':'走り気味')+'です</b> 平均 '+(sd.mean>0?'+':'')+Math.round(sd.mean)+'ms でした。');
     else if(sd.mean!=null)tips.push('<b>位置のかたよりは小さいです</b> 平均 '+(sd.mean>0?'+':'')+Math.round(sd.mean)+'ms でした。');
-    if(g.extra>=3)tips.push('<b style="color:var(--late)">余分に叩いています</b> '+g.extra+'回、音符のない位置を'+(MD().mic?MD().name+'を拾いました。赤い線を少し右に上げると減ります。':'叩きました。'));
+    if(g.extra>=3)tips.push('<b style="color:var(--late)">余分に叩いています</b> '+g.extra+'回、音符のない位置を'+(MD().mic?MD().name+'以外の音(響き・物音など)を拾いました。続くときは赤い線を少し右へ。':'叩きました。'));
     if(stars<3){var need=stars===0?60:stars===1?80:92;tips.push('<b>次の星まで</b> 精度 '+need+'% が目安です。いまは '+(Math.round(all*10)/10)+'% でした。')}
     var hasNext=stars>=1&&g.si+1<STAGES.length;
     $('gResult').innerHTML=
@@ -1087,11 +1088,11 @@ canvas.lane{display:block;width:100%;aspect-ratio:640/240;border-radius:22px;bor
      一度反応したら、声が小さくなるまで次は反応しない(伸ばした声で連打にならない) */
   var MIC=null;
   var WORKLET='class P extends AudioWorkletProcessor{constructor(){super();this.env=0;this.th=0.05;this.armed=true;this.last=-1;this.pk=0;this.n=0;'+
-    'this.rel=Math.exp(-1/(0.02*sampleRate));this.port.onmessage=e=>{if(e.data.th!=null)this.th=e.data.th}}'+
+    'this.rel=Math.exp(-1/(0.02*sampleRate));this.q=0;this.port.onmessage=e=>{if(e.data.th!=null)this.th=e.data.th}}'+
     'process(inp){const c=inp[0]&&inp[0][0];if(!c)return true;for(let i=0;i<c.length;i++){const a=Math.abs(c[i]);'+
     'this.env=a>this.env?a:this.env*this.rel;const t=(currentFrame+i)/sampleRate;'+
-    'if(this.armed&&this.env>this.th&&t-this.last>0.07){this.port.postMessage({on:t});this.last=t;this.armed=false}'+
-    'else if(!this.armed&&this.env<this.th*0.4)this.armed=true;if(a>this.pk)this.pk=a}'+
+    'if(this.armed&&this.env>this.th&&t-this.last>0.12){this.port.postMessage({on:t});this.last=t;this.armed=false;this.q=0}'+
+    'else if(!this.armed){if(this.env<this.th*0.4){if(++this.q>0.015*sampleRate)this.armed=true}else this.q=0}if(a>this.pk)this.pk=a}'+
     'this.n+=c.length;if(this.n>=sampleRate/30){this.port.postMessage({lv:this.pk});this.pk=0;this.n=0}return true}}'+
     'registerProcessor("onset-p",P);';
   function dbToAmp(d){return Math.pow(10,d/20)}
